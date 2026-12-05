@@ -265,13 +265,13 @@ final class Helper: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
     // few seconds for it to render) when the site asks for one.
     func dumpAll() {
         webView.evaluateJavaScript("document.body.innerText") { [weak self] r, _ in
-            guard let self = self else { exit(0) }
+            guard let self = self else { quit(0); return }
             let main = (r as? String) ?? ""
-            guard self.site.frameHost != nil else { print(main); exit(0) }
+            guard self.site.frameHost != nil else { print(main); quit(0); return }
             guard let frame = self.targetFrame else {
                 // The main page reports ready before the payments iframe has even
                 // started loading — give it up to ~20s to show up.
-                if self.frameTries >= 20 { print(main); exit(0) }
+                if self.frameTries >= 20 { print(main); quit(0); return }
                 self.frameTries += 1
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.dumpAll() }
                 return
@@ -281,7 +281,8 @@ final class Helper: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
                 let marker = self.site.frameReadyMarker ?? ""
                 if (marker.isEmpty || ft.lowercased().contains(marker)) || self.frameTries >= 15 {
                     print(main + "\n===FRAME===\n" + ft)
-                    exit(0)
+                    quit(0)
+                    return
                 }
                 self.frameTries += 1
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.dumpAll() }
@@ -295,14 +296,29 @@ final class Helper: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         if dumpAnyway {
             webView.evaluateJavaScript("document.body.innerText") { r, _ in
                 if let t = r as? String { print(t) }
-                exit(code)
+                quit(code)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { exit(code) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { quit(code) }
         } else {
-            exit(code)
+            quit(code)
         }
     }
 }
+
+/// Ends the process once WebKit has written the cookies the page just set. The Console renews its
+/// session cookie on every visit; exiting at once could lose the new one and sign the Console out.
+func quit(_ code: Int32) {
+    WKWebsiteDataStore.default().httpCookieStore.getAllCookies { _ in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { exit(code) }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { exit(code) }
+}
+
+// One helper at a time: every run (claude.ai, the Console, AI Studio, a sign-in window) shares one
+// cookie file, and a run that ends after another writes back its own older copy of the cookies,
+// undoing a session the other run just renewed. Released when the process ends.
+let helperLock = open(NSHomeDirectory() + "/Library/Caches/ai_usage_helper.lock", O_CREAT | O_RDWR, 0o600)
+if helperLock >= 0 { flock(helperLock, LOCK_EX) }
 
 // "login" / "fetch" keep their original meaning (claude); "-aistudio" suffix
 // selects the Google AI Studio billing page.

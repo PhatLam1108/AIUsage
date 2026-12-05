@@ -30,7 +30,12 @@
       limits: "Hạn mức", resets: "Lượt reset", forecast: "Dự báo", expires: "hết hạn", spent: "Đã chi", last24h: "24 giờ", left: "Còn lại",
       ahead: "Nhanh hơn nhịp {n} điểm", behind: "Chậm hơn nhịp {n} điểm", even: "Đúng nhịp đều",
       aheadShort: "Nhanh {n} điểm", behindShort: "Chậm {n} điểm", evenShort: "Đúng nhịp",
-      room: "Còn dùng được {r}", roomShort: "còn {r}", perDay: "%/ngày", perHour: "%/giờ"
+      room: "Còn dùng được {r}", roomShort: "còn {r}", perDay: "%/ngày", perHour: "%/giờ",
+      websites: "Website", resp24: "ping 24 giờ", online: "online", disk: "Đĩa", upDays: "{n}d", upHours: "{n}h",
+      since: "từ {t}", noReply: "Không phản hồi {n} phút", retrying: "Đang thử kết nối lại", neverSeen: "Chưa kết nối được",
+      noSsh: "Chỉ theo dõi web", noSshHint: "Chưa có khoá SSH", allGood: "Mọi thứ ổn định", siteDown: "{s} không vào được",
+      srvDown: "{s} mất kết nối", slow: "{s} chậm {v}", sslLeft: "{s} SSL còn {n} ngày", usage: "{s} {m} {v}%",
+      dataAt: "Số liệu lúc {t}", updatedAt: "Cập nhật {t}", down: "Lỗi"
     },
     en: {
       justReset: "Just reset", updated: "Updated", macAway: "Mac disconnected since",
@@ -39,7 +44,12 @@
       limits: "Limits", resets: "Resets", forecast: "Forecast", expires: "expires", spent: "Spent", last24h: "24 hours", left: "Left",
       ahead: "{n} points ahead of pace", behind: "{n} points behind pace", even: "On the even pace",
       aheadShort: "{n} pts ahead", behindShort: "{n} pts behind", evenShort: "On pace",
-      room: "Room for {r}", roomShort: "{r} left", perDay: "%/day", perHour: "%/hour"
+      room: "Room for {r}", roomShort: "{r} left", perDay: "%/day", perHour: "%/hour",
+      websites: "Websites", resp24: "ping, 24 hours", online: "online", disk: "Disk", upDays: "{n}d", upHours: "{n}h",
+      since: "since {t}", noReply: "No reply for {n} min", retrying: "Trying again", neverSeen: "Not reached yet",
+      noSsh: "Websites only", noSshHint: "No SSH key yet", allGood: "All good", siteDown: "{s} is down",
+      srvDown: "{s} unreachable", slow: "{s} slow {v}", sslLeft: "{s} SSL {n} days left", usage: "{s} {m} {v}%",
+      dataAt: "Numbers from {t}", updatedAt: "Updated {t}", down: "Down"
     }
   };
 
@@ -67,6 +77,8 @@
   function fit() {
     var s = Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H);
     $("stage").style.transform = "translate(-50%, -50%) scale(" + s + ")";
+    var b = Math.min(window.innerWidth / 1024, window.innerHeight / 600);
+    $("board").style.transform = "translate(-50%, -50%) scale(" + b + ")";
   }
   window.addEventListener("resize", fit);
 
@@ -134,6 +146,14 @@
       '<div class="m-line"><span class="cd" data-reset="' + (b.reset || "") + '">' + esc(cd) + "</span>&nbsp;</div></div>";
   }
 
+  // A quota in the accounts table: the number with a short countdown beside it, over a thin bar.
+  function slimHTML(b, now) {
+    if (!b) return '<div class="slim"></div>';
+    var val = b.value < 0 ? '<span class="m-val none">–</span>' : '<span class="m-val ' + sev(b.value) + '">' + b.value + "%</span>";
+    return '<div class="slim"><div class="m-top">' + val + '<span class="s-cd">' + esc(b.value < 0 ? "" : countdownText(b, now)) + "</span></div>" +
+      barHTML(b, quotaRead(b, now)) + "</div>";
+  }
+
   function headHTML(c, brand, now) {
     var old = c.stale || (c.fetched && now - c.fetched > STALE_FETCH_MS);
     return '<div class="c-head"><img src="img/' + brand + '.png?v=' + assetVersion() + '" alt="">' +
@@ -154,7 +174,8 @@
     return '<div class="sec"><div class="sec-title">' + esc(g.title) +
       (g.tier ? '<span class="badge gem-badge">' + esc(g.tier) + "</span>" : "") + "</div>" +
       '<div class="gem-row"><div class="gem-bal"><b>' + esc(g.balance) + "</b><small>" + esc(g.balanceLabel) + "</small></div>" +
-      (g.runway ? '<div class="gem-run' + (days <= 14 ? " warn" : "") + '"><b>' + esc(g.runway) + "</b><small>" + esc(g.runwayLabel) + "</small></div>" : "") +
+      (g.runway ? '<div class="gem-run' + (days <= 14 ? " warn" : "") + '"><b>' + esc(g.runway) + "</b><small>" + esc(g.runwayLabel) + "</small><small class=\"short\">" +
+        esc(String(g.runwayLabel || "").split(" ")[0]) + "</small></div>" : "") +
       "</div></div>";
   }
 
@@ -188,6 +209,24 @@
       bar + '<div class="m-line">' + esc(line || "") + "&nbsp;</div></div>";
   }
 
+  // A big number that is wider than its half of the box (a four figure amount such as "$1,234.56")
+  // gets smaller type until it fits, instead of running past the column edge and being cut off.
+  // The line keeps its height so the numbers in neighbouring boxes still line up.
+  function fitValues() {
+    var vals = $("cols").getElementsByClassName("m-val");
+    for (var i = 0; i < vals.length; i++) {
+      var el = vals[i], cell = el.parentNode.parentNode, row = cell.parentNode;
+      el.style.fontSize = ""; el.style.lineHeight = "";
+      var size = parseFloat(window.getComputedStyle(el).fontSize) || 32, base = size;
+      var limit = Math.min(cell.getBoundingClientRect().right, row.getBoundingClientRect().right) + 2;
+      while (size > 16 && el.getBoundingClientRect().right > limit) {
+        size -= 1;
+        el.style.fontSize = size + "px";
+        el.style.lineHeight = base + "px";
+      }
+    }
+  }
+
   function textBox(title, text, level) {
     return '<div class="acct"><div class="acct-head"><div class="acct-name">' + esc(title) + "</div></div>" +
       '<div class="box-text ' + esc(level || "") + '">' + esc(text) + "</div></div>";
@@ -217,8 +256,23 @@
       boxes.push(box(c.credit.label, amountCell(c.credit.value, c.credit.fraction, c.credit.of, small) +
         (c.credit.spent ? amountCell(c.credit.spent, null, c.credit.spentLabel || t("spent"), small) : '<div class="mini"></div>'), "money"));
     }
+    if (c.recent && c.recent.cells && c.recent.cells.length && boxes.length < 3) {
+      var rcells = c.recent.cells.slice(0, 2).map(function (x) {
+        return amountCell(x.value, x.fraction === undefined ? null : x.fraction, x.line, false);
+      }).join("");
+      boxes.push(box(c.recent.label, rcells + (c.recent.cells.length < 2 ? '<div class="mini"></div>' : "")));
+    }
     if (boxes.length < 3 && c.status && c.status.text) boxes.push(textBox(t("forecast"), c.status.text, c.status.level));
     return boxes.join("");
+  }
+
+  // The box that fills a column with fewer than three accounts: money spent, if the app sent it.
+  function extraBox(c) {
+    if (!c.recent || !c.recent.cells || !c.recent.cells.length) return "";
+    var rcells = c.recent.cells.slice(0, 2).map(function (x) {
+      return amountCell(x.value, x.fraction === undefined ? null : x.fraction, x.line, false);
+    }).join("");
+    return box(c.recent.label, rcells + (c.recent.cells.length < 2 ? '<div class="mini"></div>' : ""));
   }
 
   function usageHTML(u) {
@@ -235,6 +289,18 @@
     var body;
     if (c.login && accts.length <= 1) {
       body = '<div class="login"><b>' + esc(t("needsLogin")) + "</b><span>" + esc(t("loginHint")) + "</span></div>";
+    } else if (accts.length > 3) {
+      // Four accounts or more: one table, a line per account, so they all stay on the screen.
+      body = '<div class="accts"><div class="acct tbl"><div class="tbl-head"><span>' + esc(t("fiveHours")) +
+        "</span><span>" + esc(t("week")) + "</span></div>" + accts.slice(0, 6).map(function (a) {
+        var bars = a.bars || [];
+        var five = bars.filter(function (b) { return b.window === FIVE_HOURS; })[0];
+        var week = bars.filter(function (b) { return b.window >= WEEK * 0.9; })[0];
+        var msg = a.login ? t("needsLogin") : a.empty ? t("notConnected") : "";
+        return '<div class="tbl-row"><div class="tbl-name">' + esc(a.name) +
+          (msg ? '<em>' + esc(msg) + "</em>" : "") + "</div>" +
+          (msg ? "" : slimHTML(five, now) + slimHTML(week, now)) + "</div>";
+      }).join("") + "</div></div>";
     } else if (accts.length > 1) {
       body = '<div class="accts">' + accts.slice(0, 3).map(function (a) {
         var bars = a.bars || [];
@@ -242,14 +308,16 @@
         var week = bars.filter(function (b) { return b.window >= WEEK * 0.9; })[0];
         var msg = a.login ? t("needsLogin") : a.empty ? t("notConnected") : "";
         return '<div class="acct"><div class="acct-head"><div class="acct-name">' + esc(a.name) + "</div>" +
-          (msg ? '<div class="acct-msg">' + esc(msg) + "</div>" : "") + "</div>" +
+          (msg ? '<div class="acct-msg">' + esc(msg) + "</div>" : a.tag ? '<div class="acct-tag">' + esc(a.tag) + "</div>" : "") + "</div>" +
           (msg ? "" : '<div class="acct-row">' + miniHTML(five, t("fiveHours"), now) + miniHTML(week, t("week"), now) + "</div>") +
           "</div>";
-      }).join("") + "</div>" + statusHTML(c);
+      }).join("") + (accts.length < 3 ? extraBox(c) : "") + "</div>" + (accts.length < 3 && extraBox(c) ? "" : statusHTML(c));
     } else {
       body = '<div class="accts">' + subscriptionBoxes(c, now) + "</div>";
     }
-    return '<section class="col ' + brand + '">' + headHTML(c, brand, now) + body + usageHTML(c.usage) + (extra || "") + "</section>";
+    // Five accounts or more: the stats block under them shrinks to one line to leave them room.
+    return '<section class="col ' + brand + (accts.length > 4 ? " crowded" : "") + '">' + headHTML(c, brand, now) + body +
+      usageHTML(c.usage) + (extra || "") + "</section>";
   }
 
   function alertHTML(a) {
@@ -275,7 +343,126 @@
       return columnHTML(c, now, brandOf(c.brand) === "gemini" ? gem : "");
     }).join("") + (!hasGoogle && gem ? '<section class="col gemini">' + gem + "</section>" : "");
     $("alert").innerHTML = alertHTML(snap.alert);
+    fitValues();
+    // Inter arrives after the first draw and is wider than the fallback font: measure again then.
+    try { document.fonts.ready.then(fitValues); } catch (e) {}
+    setTimeout(fitValues, 2000);
+    renderBoard(now);
     tick();
+  }
+
+  // ---------- Second screen: websites and servers ----------
+  var SLOW_MS = 3000;
+  function msText(v) { return v >= 1000 ? (v / 1000).toFixed(1) + "s" : v + "ms"; }
+  // "ms" is the network round trip (like ping); "load" is the whole page request, which decides "slow".
+  function isSlow(x) { var v = x.load != null ? x.load : x.ms; return x.up && v != null && v >= SLOW_MS; }
+  // Ping colour: under 100 ms green, 100-199 yellow, 200 and up orange, no answer (timeout/down) red.
+  function pingClass(x) {
+    if (!x.up || x.ms == null) return "b-crit";
+    return x.ms < 100 ? "p-good" : x.ms < 200 ? "p-mid" : "b-warn";
+  }
+  function siteLevel(x) {
+    if (!x.up) return "down";
+    if (isSlow(x) || (x.ssl != null && x.ssl <= 14)) return "warn";
+    return "";
+  }
+  function srvState(v) {
+    if (v.nossh) return "off";
+    if (!v.up) return "down";
+    return Math.max(v.cpu || 0, v.ram || 0, v.disk || 0) >= 85 ? "warn" : "";
+  }
+  function spark(hist, level) {
+    var w = 56, h = 20, n = hist.length, max = 1000, i, d = "", pen = false;
+    for (i = 0; i < n; i++) if (hist[i] != null && hist[i] > max) max = hist[i];
+    var dots = "", c = level === "warn" ? "#ff9f45" : level === "down" ? "#ff6b6b" : "#3d85ff";
+    for (i = 0; i < n; i++) {
+      if (hist[i] == null) { pen = false; continue; }
+      var x = (i / (n - 1)) * w, y = h - 2 - (hist[i] / max) * (h - 4);
+      d += (pen ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+      // An hour with an answer between two without one would be an invisible one-point line.
+      if ((i === 0 || hist[i - 1] == null) && (i === n - 1 || hist[i + 1] == null)) {
+        dots += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="1.8" fill="' + c + '"/>';
+      }
+      pen = true;
+    }
+    if (!d) return "<span></span>";
+    return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + " " + h + '"><path d="' + d +
+      '" fill="none" stroke="' + c + '" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>' + dots + "</svg>";
+  }
+  var RING = { cpu: "#3d85ff", ram: "#00c98d", disk: "#22d3ee" };
+  function ring(v, color) {
+    var r = 27, C = 2 * Math.PI * r, c = v >= 85 ? "#ff6b6b" : color;
+    var len = Math.max(0, Math.min(100, v || 0)) / 100 * C;
+    return '<svg width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="6"/>' +
+      (len > 0 ? '<circle cx="32" cy="32" r="27" fill="none" stroke="' + c + '" stroke-width="6" stroke-linecap="round" stroke-dasharray="' +
+        len.toFixed(1) + " " + C.toFixed(1) + '" transform="rotate(-90 32 32)"/>' : "") + "</svg>";
+  }
+  function ringsHTML(v, dim) {
+    return '<div class="b-rings' + (dim ? " dim" : "") + '">' + [["CPU", v.cpu, RING.cpu], ["RAM", v.ram, RING.ram], [t("disk"), v.disk, RING.disk]].map(function (m) {
+      var has = !dim && m[1] != null;
+      return '<div class="b-ring">' + ring(has ? m[1] : 0, m[2]) + '<div class="b-rv ' + (has ? (m[1] >= 85 ? "b-crit" : m[1] >= 65 ? "b-warn" : "") : "") + '">' +
+        (has ? m[1] + "%" : "--") + '</div><div class="b-rl">' + esc(m[0]) + "</div></div>";
+    }).join("") + "</div>";
+  }
+  function serverCard(v, now) {
+    var st = srvState(v), right, body;
+    if (st === "off") {
+      right = "";
+      body = '<div class="b-msg off">' + esc(t("noSsh")) + "<span>" + esc(t("noSshHint")) + "</span></div>";
+    } else if (st === "down") {
+      right = v.seen ? t("since", { t: hhmm(v.seen) }) : "";
+      body = '<div class="b-msg">' + esc(v.seen ? t("noReply", { n: Math.max(1, Math.round((now - v.seen) / 60000)) }) : t("neverSeen")) +
+        "<span>" + esc(t("retrying")) + "</span></div>";
+    } else {
+      // Under a day reads in hours ("5h" after a restart this afternoon), not "0d".
+      right = v.days || v.hours == null ? t("upDays", { n: v.days || 0 }) : t("upHours", { n: v.hours });
+      body = ringsHTML(v, false);
+    }
+    return '<div class="b-panel b-card ' + st + (v.group === "local" ? " local" : "") + '"><div class="b-ch"><span class="b-d ' + st + '"></span><span class="b-ip">' + esc(v.label) +
+      '</span><span class="b-grp ' + (v.group === "local" ? "local" : "") + '">' + esc(v.group === "local" ? "Local" : "Prod") + "</span>" +
+      '<span class="b-up">' + esc(right) + "</span></div>" + body + "</div>";
+  }
+  function boardAlerts(sv) {
+    var red = [], amber = [];
+    (sv.servers || []).forEach(function (v) {
+      var st = srvState(v);
+      if (st === "down") red.push(t("srvDown", { s: v.label }));
+      if (st === "warn") {
+        var m = [["CPU", v.cpu], ["RAM", v.ram], [t("disk").toLowerCase(), v.disk]].sort(function (a, b) { return b[1] - a[1]; })[0];
+        amber.push(t("usage", { s: v.label, m: m[0], v: m[1] }));
+      }
+    });
+    (sv.sites || []).forEach(function (x) {
+      if (!x.up) red.push(t("siteDown", { s: x.name }));
+      else if (x.ssl != null && x.ssl <= 14) (x.ssl <= 3 ? red : amber).push(t("sslLeft", { s: x.name, n: Math.max(0, x.ssl) }));
+      else if (isSlow(x)) amber.push(t("slow", { s: x.name, v: msText(x.load != null ? x.load : x.ms) }));
+    });
+    var list = red.map(function (s) { return '<div class="b-al r"><i></i>' + esc(s) + "</div>"; })
+      .concat(amber.map(function (s) { return '<div class="b-al"><i></i>' + esc(s) + "</div>"; }));
+    return list.length ? list.slice(0, 3).join("") : '<div class="b-al g"><i></i>' + esc(t("allGood")) + "</div>";
+  }
+  function srvLabel(sv, id) {
+    var l = id;
+    (sv.servers || []).forEach(function (v) { if (v.id === id) l = v.label; });
+    return l;
+  }
+  function renderBoard(now) {
+    var sv = snap && snap.servers;
+    document.body.classList.toggle("has-board", !!sv);
+    if (!sv) { document.body.classList.remove("show-board"); return; }
+    var sites = (sv.sites || []).slice(0, 12), up = sites.filter(function (x) { return x.up; }).length;
+    $("b-web-title").textContent = t("websites");
+    $("b-web-sum").textContent = up + "/" + sites.length + " " + t("online") + " · " + t("resp24");
+    $("b-sites").innerHTML = sites.map(function (x) {
+      var lv = siteLevel(x);
+      var sslCls = x.ssl != null && x.ssl <= 14 ? (x.ssl <= 3 ? "b-crit" : "b-warn") : "";
+      return '<div class="b-row"><span class="b-d ' + lv + '"></span><span class="b-dom">' + esc(x.name) + "</span>" +
+        '<span class="b-srv">' + esc(srvLabel(sv, x.server)) + "</span>" + spark(x.hist || [], lv) +
+        '<span class="b-ms ' + pingClass(x) + '">' + esc(!x.up ? (x.code ? t("down") + " " + x.code : t("down")) : x.ms != null ? msText(x.ms) : "–") + "</span>" +
+        '<span class="b-ssl ' + sslCls + '">' + (x.ssl != null ? x.ssl + "d" : "–") + "</span></div>";
+    }).join("");
+    $("b-vps").innerHTML = (sv.servers || []).slice(0, 8).map(function (v) { return serverCard(v, now); }).join("");
+    $("b-alerts").innerHTML = boardAlerts(sv);
   }
 
   // Every second: clock, countdowns, connection line. Bars and pace readings are redrawn each minute.
@@ -285,6 +472,17 @@
     try {
       $("date").textContent = d.toLocaleDateString(lang === "en" ? "en-GB" : "vi-VN", { weekday: "long", day: "numeric", month: "long" });
     } catch (e) { $("date").textContent = ""; }
+
+    $("b-time").textContent = $("time").textContent;
+    try {
+      $("b-day").textContent = d.toLocaleDateString(lang === "en" ? "en-GB" : "vi-VN", { weekday: "long" });
+    } catch (e) { $("b-day").textContent = ""; }
+    if (snap && snap.servers && snap.servers.updated) {
+      var at = snap.servers.updated, stale = !demo && now - at > OLD_AFTER_MS;
+      $("b-sync").innerHTML = '<span class="' + (stale ? "old" : "") + '">' + esc(t(stale ? "dataAt" : "updatedAt", { t: hhmm(at) })) + "</span>";
+    } else {
+      $("b-sync").textContent = "";
+    }
 
     var sync = $("sync");
     if (snap) {
@@ -320,11 +518,32 @@
       });
     });
     data.sent = num(data.sent);
+    var sv = data.servers;
+    if (sv && typeof sv === "object") {
+      sv.updated = num(sv.updated);
+      sv.sites = (Array.isArray(sv.sites) ? sv.sites : []).filter(function (x) { return x && typeof x === "object"; });
+      sv.servers = (Array.isArray(sv.servers) ? sv.servers : []).filter(function (x) { return x && typeof x === "object"; });
+      sv.sites.forEach(function (x) {
+        x.up = x.up === true; x.ms = num(x.ms); x.load = num(x.load); x.ssl = num(x.ssl); x.code = num(x.code);
+        x.name = String(x.name || ""); x.server = String(x.server || "");
+        x.hist = (Array.isArray(x.hist) ? x.hist : []).slice(-48).map(function (v) { return v == null ? null : num(v); });
+      });
+      sv.servers.forEach(function (v) {
+        v.up = v.up === true; v.nossh = v.nossh === true;
+        ["cpu", "ram", "disk", "days", "hours", "seen"].forEach(function (k) { v[k] = num(v[k]); });
+        ["cpu", "ram", "disk"].forEach(function (k) { if (v[k] != null) v[k] = Math.round(v[k]); });
+        v.id = String(v.id || ""); v.label = String(v.label || v.id); v.group = v.group === "local" ? "local" : "prod";
+      });
+    } else {
+      data.servers = null;
+    }
     return data;
   }
 
+  var lastRaw = null, RELOAD_KEY = "aiusage.reload";
   function apply(data, at) {
     if (!data || typeof data !== "object" || !Array.isArray(data.cards)) return;
+    lastRaw = data;
     snap = clean(data);
     receivedAt = at || Date.now();
     if (data.lang === "en" || data.lang === "vi") lang = data.lang;
@@ -346,6 +565,18 @@
     fetch("index.html?t=" + Date.now(), { cache: "no-store" })
       .then(function (r) { return r.ok ? r.text() : ""; })
       .then(function (html) {
+        // A new receiver.js: load the page again (only the page can swap its own code). The Mac
+        // joins again on its next push, within 5 minutes; the numbers on screen come back with it.
+        var j = /receiver\.js\?v=(\d+)/.exec(html), me = document.querySelector('script[src^="receiver.js"]');
+        var mine = me && /v=(\d+)/.exec(me.getAttribute("src"));
+        if (j && mine && j[1] !== mine[1] && !demo) {
+          // Keep the numbers for the few seconds of the reload (this tab only, read back once).
+          try { sessionStorage.setItem(RELOAD_KEY, JSON.stringify({ d: lastRaw, t: receivedAt })); } catch (e) { /* none */ }
+          // A new address, so a copy of the old page in the HTTP cache cannot come back.
+          var q = new URLSearchParams(location.search); q.set("v", j[1]);
+          location.replace(location.pathname + "?" + q.toString());
+          return;
+        }
         var m = /receiver\.css\?v=(\d+)/.exec(html);
         var link = document.querySelector('link[href^="receiver.css"]');
         if (!m || !link || m[1] === assetVersion()) return;
@@ -362,6 +593,82 @@
   setInterval(function () { if (snap) render(); }, 60 * 1000);
   setInterval(checkUpdate, 3 * 60 * 1000);
 
+  // Two screens on a slider, when the Mac sends website and server numbers: it moves on by itself
+  // every 150 seconds, and a swipe (or a tap on the dots) changes screen at any time; the 150 s
+  // then starts again from the swipe. ?screen=board or ?screen=usage holds one screen (screenshots).
+  var hold = params.get("screen");
+  if (hold === "board") document.body.classList.add("show-board");
+  var SLIDE_MS = 150 * 1000, slideTimer = null;
+  var slides = $("slides"), slideEls = slides.getElementsByClassName("slide");
+  var animTimer = null;
+  function showSlide(i) {
+    var on = i === 1 && document.body.classList.contains("has-board");
+    if (on === document.body.classList.contains("show-board")) return;
+    var els = slides.getElementsByClassName("slide"), from = els[on ? 0 : 1], to = els[on ? 1 : 0];
+    clearTimeout(animTimer);
+    for (var k = 0; k < els.length; k++) els[k].classList.remove("enter", "leave");
+    void from.offsetWidth;                   // restart the animations if a change comes mid-way
+    from.classList.add("leave");
+    to.classList.add("enter");
+    document.body.classList.toggle("show-board", on);
+    // Drop the classes when it has played, so a later redraw (new numbers) does not replay it.
+    animTimer = setTimeout(function () { from.classList.remove("leave"); to.classList.remove("enter"); }, 1800);
+  }
+  function current() { return document.body.classList.contains("show-board") ? 1 : 0; }
+  function restartTimer() {
+    clearInterval(slideTimer);
+    if (hold) return;
+    slideTimer = setInterval(function () { showSlide(1 - current()); }, SLIDE_MS);
+  }
+  restartTimer();
+
+  var startX = null, startY = 0, dx = 0;
+  function down(x, y) {
+    if (!document.body.classList.contains("has-board")) return;
+    startX = x; startY = y; dx = 0;
+    slides.classList.add("dragging");
+  }
+  function move(x, y) {
+    if (startX === null) return;
+    dx = x - startX;
+    if (Math.abs(y - startY) > Math.abs(dx) * 1.5 && Math.abs(dx) < 20) return;
+    // The shown screen follows the finger a little and dims, more firmly toward the other screen.
+    var cur = current(), d = dx;
+    if ((cur === 0 && d > 0) || (cur === 1 && d < 0)) d = d / 4;
+    var el = slideEls[cur], k = Math.min(1, Math.abs(d) / window.innerWidth);
+    var tr = "translate3d(" + Math.round(d * 0.25) + "px, 0, 0) scale(" + (1 - k * 0.06).toFixed(3) + ")";
+    el.style.webkitTransform = tr; el.style.transform = tr; el.style.opacity = (1 - k * 0.6).toFixed(2);
+  }
+  function up() {
+    if (startX === null) return;
+    startX = null;
+    slides.classList.remove("dragging");
+    for (var i = 0; i < slideEls.length; i++) {
+      slideEls[i].style.webkitTransform = ""; slideEls[i].style.transform = ""; slideEls[i].style.opacity = "";
+    }
+    var limit = window.innerWidth * 0.12;
+    if (dx < -limit && current() === 0) showSlide(1);
+    else if (dx > limit && current() === 1) showSlide(0);
+    else return;
+    restartTimer();
+  }
+  slides.addEventListener("touchstart", function (e) { var p = e.touches[0]; down(p.clientX, p.clientY); }, { passive: true });
+  slides.addEventListener("touchmove", function (e) { var p = e.touches[0]; move(p.clientX, p.clientY); }, { passive: true });
+  slides.addEventListener("touchend", up);
+  slides.addEventListener("touchcancel", up);
+  slides.addEventListener("mousedown", function (e) { down(e.clientX, e.clientY); });
+  window.addEventListener("mousemove", function (e) { move(e.clientX, e.clientY); });
+  window.addEventListener("mouseup", up);
+  $("dots").addEventListener("click", function (e) {
+    var i = e.target && e.target.getAttribute("data-i");
+    if (i === null || i === undefined) return;
+    showSlide(+i); restartTimer();
+  });
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowRight") { showSlide(1); restartTimer(); }
+    if (e.key === "ArrowLeft") { showSlide(0); restartTimer(); }
+  });
+
   if (demo) {
     // ?snapshot=<url>: a snapshot the Mac app saved (cast-snapshot.json), to design with real numbers.
     var src = params.get("snapshot");
@@ -377,6 +684,12 @@
 
   // Nothing is kept on the device: the Mac sends a snapshot as soon as it joins.
   try { localStorage.removeItem(STORE_KEY); } catch (e) { /* storage unavailable */ }
+  // Back from a self-update: show the numbers from before it until the Mac joins again.
+  try {
+    var kept = JSON.parse(sessionStorage.getItem(RELOAD_KEY) || "null");
+    sessionStorage.removeItem(RELOAD_KEY);
+    if (kept && kept.d && Date.now() - kept.t < 30 * 60 * 1000) apply(kept.d, kept.t);
+  } catch (e) { /* storage unavailable */ }
 
   var context = cast.framework.CastReceiverContext.getInstance();
   context.addCustomMessageListener(NS, function (event) {
@@ -447,9 +760,37 @@
   options.customNamespaces = {};
   options.customNamespaces[NS] = cast.framework.system.MessageType.JSON;
   options.statusText = "AIUsage";
+  // Nest Hub: hand touches to the page (swiping between screens) instead of the framework's own touch UI.
+  options.touchScreenOptimizedApp = true;
   context.start(options);
 
   // ---------- Sample data (demo mode only; every number and name here is made up) ----------
+  function demoServers(now) {
+    function h(base, jitter, seed) {
+      var out = [];
+      for (var i = 0; i < 24; i++) { seed = (seed * 9301 + 49297) % 233280; out.push(Math.round(base + (seed / 233280 - 0.5) * jitter)); }
+      return out;
+    }
+    // The third number is the page load time; the ping-like round trip is made up from the seed.
+    function site(name, server, load, ssl, seed, up) {
+      var ms = load < 60 ? 2 + seed % 3 : 19 + (seed * 7) % 11;
+      return { name: name, server: server, up: up !== false, ms: ms, load: load, code: up === false ? 502 : 200, ssl: ssl, hist: h(ms, ms * 0.4, seed) };
+    }
+    function srv(id, group, cpu, ram, disk, days) { return { id: id, label: "." + id, group: group, up: true, cpu: cpu, ram: ram, disk: disk, days: days }; }
+    var slow = site("demo-store.vn", "21", 3400, 58, 7);
+    slow.hist = slow.hist.map(function (v, i) { return i > 17 ? v : Math.round(v / 3); });
+    return {
+      updated: now - 60000,
+      sites: [site("demo-laptop.com", "11", 182, 71, 1), site("demo-review.vn", "11", 204, 64, 2), slow,
+        site("demo-tech.vn", "21", 231, 9, 3), site("demo-news.vn", "31", 96, 45, 4), site("demo-shop.vn", "31", 420, 52, 5),
+        site("demo-school.edu.vn", "41", 640, 33, 6), site("demo-steel.vn", "41", 210, 80, 8), site("demo-plastics.vn", "12", 52, 59, 9),
+        site("demo-blog.net", "12", 38, 77, 10)],
+      servers: [srv("11", "prod", 22, 61, 47, 41), srv("21", "prod", 68, 54, 39, 18), srv("31", "prod", 9, 42, 31, 63),
+        srv("41", "prod", 31, 72, 88, 7), srv("12", "local", 14, 38, 55, 12),
+        { id: "13", label: ".13", group: "local", up: false, seen: now - 12 * 60000 }]
+    };
+  }
+
   function demoSnapshot() {
     var now = Date.now(), H = 3600 * 1000, D = 24 * H;
     var vi = lang === "vi";
@@ -468,11 +809,18 @@
                      detail: vi ? "Chỉ hồi hạn mức Fable · hết hạn 8/3/2027" : "Refills only the Fable allowance · expires 8/3/2027" }] },
         { id: "chatgpt", brand: "openai", name: "ChatGPT", plan: "PLUS", fetched: now - 120000,
           status: { level: "fast", text: vi ? "Tuần: dự kiến hết sáng thứ 7" : "Week: runs out Saturday morning" },
-          accounts: [{ name: "", bars: [
-            q(vi ? "5 giờ" : "5 hours", 71, now + 80 * 60000, FIVE_HOURS),
-            q(vi ? "Tuần" : "Week", 37, now + 4 * D + 21 * H, WEEK)] }],
+          accounts: [
+            { name: "demo.main", tag: vi ? "2 lượt reset" : "2 resets", bars: [
+              q(vi ? "5 giờ" : "5 hours", 71, now + 80 * 60000, FIVE_HOURS),
+              q(vi ? "Tuần" : "Week", 37, now + 4 * D + 21 * H, WEEK)] },
+            { name: "demo.second", bars: [
+              q(vi ? "5 giờ" : "5 hours", 8, now + 4 * H, FIVE_HOURS),
+              q(vi ? "Tuần" : "Week", 12, now + 5 * D + 3 * H, WEEK)] }],
           resets: [{ title: vi ? "Còn 2 lượt reset" : "Resets left: 2",
                      detail: vi ? "Đặt lại giới hạn tuần và 5 giờ" : "Restores the weekly and 5-hour limits" }],
+          recent: { label: vi ? "Credit ước tính đã dùng" : "Estimated credit used", cells: [
+            { value: "$48.20", fraction: null, line: vi ? "tuần này, 37% hạn mức" : "this week, 37% of limit" },
+            { value: "$26.10", fraction: 0.54, line: "5.6-sol" }] },
           statsTitle: "Codex CLI",
           stats: [{ value: "64", label: vi ? "lượt" : "turns" }, { value: "21.4M", label: "token" },
                   { value: "68%", label: "context max" }, { value: "1m", label: vi ? "mỗi lượt" : "per turn" }] },
@@ -481,11 +829,14 @@
           accounts: [
             { name: "demo.main", bars: [q("5h", 12, now + 3 * H + 32 * 60000, FIVE_HOURS, true), q("W", 41, now + 3 * D + 10 * H, WEEK, true)] },
             { name: "demo.work", bars: [q("5h", 63, now + 86 * 60000, FIVE_HOURS, true), q("W", 71, now + 2 * D + H, WEEK, true)] },
-            { name: "demo.lab", bars: [q("5h", -1, null, FIVE_HOURS, true), q("W", 18, now + 5 * D + 9 * H, WEEK, true)] }
+            { name: "demo.lab", bars: [q("5h", -1, null, FIVE_HOURS, true), q("W", 18, now + 5 * D + 9 * H, WEEK, true)] },
+            { name: "demo.studio", bars: [q("5h", 4, now + 4 * H, FIVE_HOURS, true), q("W", 90, now + 6 * D + 2 * H, WEEK, true)] },
+            { name: "demo.design", bars: [q("5h", 21, now + 2 * H + 54 * 60000, FIVE_HOURS, true), q("W", 9, now + 6 * D + 21 * H, WEEK, true)] }
           ] }
       ],
       alert: { level: "warning", title: vi ? "ChatGPT Tuần: dự kiến hết sáng thứ 7" : "ChatGPT Week: runs out Saturday morning",
                detail: vi ? "Đang dùng 37%, nhanh hơn nhịp đều. Reset sau 4d 21h." : "37% used, faster than the even pace. Resets in 4d 21h." },
+      servers: demoServers(now),
       gemini: { title: "Gemini API", tier: "Paid 1", balance: "$84.20", balanceLabel: vi ? "Số dư credit" : "Credit balance",
                 runway: "61", runwayLabel: vi ? "ngày còn đủ" : "days left",
                 stats: [{ value: "$1.18", label: vi ? "hôm nay" : "today" }, { value: "$9.64", label: vi ? "7 ngày" : "7 days" },

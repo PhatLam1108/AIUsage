@@ -1677,16 +1677,6 @@
         }
       }
     },
-    "Mỗi tài khoản phụ có phiên đăng nhập và Keychain riêng trong thư mục của AIUsage, không ảnh hưởng tới agy bạn đang dùng. Tối đa 3 tài khoản.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Each extra account has its own sign-in and keychain in the AIUsage folder and does not affect the agy you use. Up to 3 accounts."
-          }
-        }
-      }
-    },
     "Mở AI Studio · API keys": {
       "localizations": {
         "en": {
@@ -3276,7 +3266,427 @@
         }
       }
     },
-    "–": {}
+    "–": {},
+    "% hạn mức tuần dùng mỗi ngày": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "% of weekly limit used per day"
+          }
+        }
+      }
+    },
+    "%@, %@%% hạn mức tuần": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@%% of the weekly limit"
+          }
+        }
+      }
+    },
+    "%lld request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld requests"
+          }
+        }
+      }
+    },
+    "AIUsage xoá phiên đăng nhập và số liệu của tài khoản này trên máy. Tài khoản ChatGPT không bị ảnh hưởng.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIUsage removes this account's sign-in and numbers from this Mac. The ChatGPT account itself is not affected."
+          }
+        }
+      }
+    },
+    "AIUsage: đăng nhập tài khoản ChatGPT phụ. Trình duyệt sẽ mở, đăng nhập đúng tài khoản ChatGPT muốn thêm.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIUsage: sign in to an extra ChatGPT account. Your browser opens; sign in to the ChatGPT account you want to add."
+          }
+        }
+      }
+    },
+    "API credit %@ / %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API credit %1$@ / %2$@"
+          }
+        }
+      }
+    },
+    "Antigravity theo ngày và account": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity by day and account"
+          }
+        }
+      }
+    },
+    "Credit ước tính đã dùng": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimated credit used"
+          }
+        }
+      }
+    },
+    "Cần đăng nhập lại": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in again"
+          }
+        }
+      }
+    },
+    "Gói": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan"
+          }
+        }
+      }
+    },
+    "Làm mới tất cả": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh all"
+          }
+        }
+      }
+    },
+    "Model tháng này": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models this month"
+          }
+        }
+      }
+    },
+    "Mỗi tài khoản phụ có phiên đăng nhập riêng trong thư mục của AIUsage, không ảnh hưởng tới Codex bạn đang dùng. Tối đa 3 tài khoản.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each extra account has its own sign-in in AIUsage's folder and does not touch the Codex you use. Up to 3 accounts."
+          }
+        }
+      }
+    },
+    "Mỗi tài khoản phụ có phiên đăng nhập và Keychain riêng trong thư mục của AIUsage, không ảnh hưởng tới agy bạn đang dùng. Tối đa 4 tài khoản phụ.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each extra account has its own sign-in and keychain in AIUsage's folder and does not touch the agy you use. Up to 4 extra accounts."
+          }
+        }
+      }
+    },
+    "Mở bảng đầy đủ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open full dashboard"
+          }
+        }
+      }
+    },
+    "Phiên Console đã hết hạn": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Console sign-in expired"
+          }
+        }
+      }
+    },
+    "Số dư hiện lại sau khi đăng nhập": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balance returns after signing in"
+          }
+        }
+      }
+    },
+    "Thoát AIUsage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit AIUsage"
+          }
+        }
+      }
+    },
+    "Thoát hẳn AI Usage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit AI Usage completely"
+          }
+        }
+      }
+    },
+    "Tài khoản đang đăng nhập trong Codex": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account signed in to Codex"
+          }
+        }
+      }
+    },
+    "Tổng": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total"
+          }
+        }
+      }
+    },
+    "Xong. Quay lại AIUsage và bấm làm mới ở khung ChatGPT.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done. Go back to AIUsage and press refresh on the ChatGPT panel."
+          }
+        }
+      }
+    },
+    "Xoá tài khoản ChatGPT %@?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove ChatGPT account %@?"
+          }
+        }
+      }
+    },
+    "hôm nay %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "today %@"
+          }
+        }
+      }
+    },
+    "hôm nay %@ · 7 ngày %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "today %1$@ · 7 days %2$@"
+          }
+        }
+      }
+    },
+    "ngày cao nhất": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "top day"
+          }
+        }
+      }
+    },
+    "ngày cao nhất, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "top day, %@"
+          }
+        }
+      }
+    },
+    "nạp gần nhất": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "last top-up"
+          }
+        }
+      }
+    },
+    "nạp gần nhất, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "last top-up, %@"
+          }
+        }
+      }
+    },
+    "trung bình 30 ngày": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30-day average"
+          }
+        }
+      }
+    },
+    "tuần này %@, %lld%% hạn mức, $0.04/credit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this week %1$@, %2$lld%% of limit, $0.04/credit"
+          }
+        }
+      }
+    },
+    "tuần này, %lld%% hạn mức": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this week, %lld%% of limit"
+          }
+        }
+      }
+    },
+    "Đang ghi số liệu, lịch đầy dần theo từng ngày.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording now; the chart fills in day by day."
+          }
+        }
+      }
+    },
+    "Đóng cửa sổ, giữ trên thanh menu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close windows, keep in menu bar"
+          }
+        }
+      }
+    },
+    "Đăng nhập riêng…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in separately…"
+          }
+        }
+      }
+    },
+    "Đăng nhập tài khoản chính với Keychain riêng của AIUsage, không dùng chung với agy bạn mở": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in the main account with its own AIUsage keychain, separate from the agy you run"
+          }
+        }
+      }
+    },
+    "Tài khoản chính đang là %@, trùng với một tài khoản phụ. Bấm Đăng nhập lại để chọn đúng tài khoản chính.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The main account is %@, the same as an extra account. Click Sign in again to choose the right main account."
+          }
+        }
+      }
+    },
+    "Tài khoản chính đang dùng chung đăng nhập với agy bạn mở trong Terminal, nên có thể bị đổi theo. Bấm Đăng nhập riêng để tách ra.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The main account shares its sign-in with the agy you run in Terminal, so it can change with it. Click Sign in separately to split them."
+          }
+        }
+      }
+    },
+    "AIUsage: đăng nhập tài khoản Antigravity chính, riêng cho AIUsage. Chọn Google OAuth và đăng nhập đúng tài khoản chính. Đăng nhập xong gõ /quit để thoát agy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIUsage: sign in the main Antigravity account, for AIUsage only. Choose Google OAuth and sign in to the main account. When done, type /quit to leave agy."
+          }
+        }
+      }
+    },
+    "Xong. AIUsage sẽ tự cập nhật trong vài giây.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done. AIUsage will update in a few seconds."
+          }
+        }
+      }
+    },
+    "Đã mở Terminal để đăng nhập tài khoản chính.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opened Terminal to sign in the main account."
+          }
+        }
+      }
+    },
+    "không giới hạn": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no limit"
+          }
+        }
+      }
+    }
   },
   "version": "1.0"
 }

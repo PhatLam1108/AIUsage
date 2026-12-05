@@ -8,50 +8,31 @@
 
 /* Begin PBXBuildFile section */
 		5A11ED000000000000000062 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000061 /* Localizable.xcstrings */; };
-		5A11ED000000000000000064 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000063 /* Localizable.xcstrings */; };
 		5A11ED000000000000000054 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000053 /* Components.swift */; };
 		5A11ED000000000000000052 /* DashboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000051 /* DashboardStore.swift */; };
-		001BC1EC8C174E3C9BF6ED16 /* AIUsageWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93214E15640F4060B9484EBC /* AIUsageWidget.swift */; };
-		527F2AD3EF3B4EB99F7A7BCA /* AIUsageWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A3D3956385664B319A3EBE17 /* AIUsageWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		65D4A614872A4C18BE5E6305 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B8140DD086D440B7B28A4EE9 /* Assets.xcassets */; };
 		98142AF55601424DABA82BC4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B945657F95EB49DFBFDEB943 /* Assets.xcassets */; };
 		DA8A7E0DB91149BC9F974A2A /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DBBC214D71C4315A41DCE26 /* ContentView.swift */; };
 		F63712EDD9F9476DB9A4D93E /* AIUsageApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A185CF2FD65C44F5B2C887A7 /* AIUsageApp.swift */; };
 		5A11ED000000000000000002 /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000001 /* Shared.swift */; };
-		5A11ED000000000000000003 /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000001 /* Shared.swift */; };
 		5A11ED000000000000000012 /* Runtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000011 /* Runtime.swift */; };
 		5A11ED000000000000000022 /* AccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000021 /* AccountsView.swift */; };
 		5A11ED000000000000000072 /* CastChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000071 /* CastChannel.swift */; };
 		5A11ED000000000000000074 /* CastController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000073 /* CastController.swift */; };
 		5A11ED000000000000000076 /* CastPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000075 /* CastPopover.swift */; };
+		5A11ED000000000000000082 /* MenuPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11ED000000000000000081 /* MenuPanel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		814E3094257D49FDB433AC2C /* Embed Foundation Extensions */ = {
-			isa = PBXCopyFilesBuildPhase;
-			dstPath = "";
-			dstSubfolder = PlugIns;
-			files = (
-				527F2AD3EF3B4EB99F7A7BCA /* AIUsageWidgetExtension.appex in Embed Foundation Extensions */,
-			);
-			name = "Embed Foundation Extensions";
-		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		5A11ED000000000000000061 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
-		5A11ED000000000000000063 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		5A11ED000000000000000053 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		5A11ED000000000000000051 /* DashboardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardStore.swift; sourceTree = "<group>"; };
-		1CE62EABBB024D17B1263C32 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		2DBBC214D71C4315A41DCE26 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		5A11ED000000000000000001 /* Shared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared.swift; sourceTree = "<group>"; };
-		7A1F3C2D4B8E4A9F8C1D2E3F /* AIUsageWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AIUsageWidget.entitlements; sourceTree = "<group>"; };
-		93214E15640F4060B9484EBC /* AIUsageWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIUsageWidget.swift; sourceTree = "<group>"; };
 		9D27A2AFBF524E0487D10840 /* AIUsage.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AIUsage.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A185CF2FD65C44F5B2C887A7 /* AIUsageApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIUsageApp.swift; sourceTree = "<group>"; };
-		A3D3956385664B319A3EBE17 /* AIUsageWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AIUsageWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		B8140DD086D440B7B28A4EE9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B945657F95EB49DFBFDEB943 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5A11ED000000000000000011 /* Runtime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Runtime.swift; sourceTree = "<group>"; };
 		5A11ED000000000000000021 /* AccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsView.swift; sourceTree = "<group>"; };
@@ -59,6 +40,7 @@
 		5A11ED000000000000000073 /* CastController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CastController.swift; sourceTree = "<group>"; };
 		5A11ED000000000000000075 /* CastPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CastPopover.swift; sourceTree = "<group>"; };
 		5A11ED000000000000000077 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5A11ED000000000000000081 /* MenuPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -73,6 +55,7 @@
 				5A11ED000000000000000071 /* CastChannel.swift */,
 				5A11ED000000000000000073 /* CastController.swift */,
 				5A11ED000000000000000075 /* CastPopover.swift */,
+				5A11ED000000000000000081 /* MenuPanel.swift */,
 				5A11ED000000000000000077 /* Info.plist */,
 				5A11ED000000000000000053 /* Components.swift */,
 				5A11ED000000000000000051 /* DashboardStore.swift */,
@@ -86,28 +69,14 @@
 			isa = PBXGroup;
 			children = (
 				19B522A864FB46D6A04C0B78 /* AIUsage */,
-				39FC0930B5854CF38DC59AEB /* AIUsageWidget */,
 				F74F475E159F43BDAC8E1A36 /* Products */,
 			);
-			sourceTree = "<group>";
-		};
-		39FC0930B5854CF38DC59AEB /* AIUsageWidget */ = {
-			isa = PBXGroup;
-			children = (
-				93214E15640F4060B9484EBC /* AIUsageWidget.swift */,
-				B8140DD086D440B7B28A4EE9 /* Assets.xcassets */,
-				5A11ED000000000000000063 /* Localizable.xcstrings */,
-				1CE62EABBB024D17B1263C32 /* Info.plist */,
-				7A1F3C2D4B8E4A9F8C1D2E3F /* AIUsageWidget.entitlements */,
-			);
-			path = AIUsageWidget;
 			sourceTree = "<group>";
 		};
 		F74F475E159F43BDAC8E1A36 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				9D27A2AFBF524E0487D10840 /* AIUsage.app */,
-				A3D3956385664B319A3EBE17 /* AIUsageWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -122,7 +91,6 @@
 				36EE2668CA7A4517A648F18E /* Sources */,
 				F5453B49C330463DB8BA5C8A /* Resources */,
 				5A11ED000000000000000031 /* Bundle runtime */,
-				814E3094257D49FDB433AC2C /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
@@ -130,20 +98,6 @@
 			productName = AIUsage;
 			productReference = 9D27A2AFBF524E0487D10840 /* AIUsage.app */;
 			productType = "com.apple.product-type.application";
-		};
-		E63E22B982414DAB84F7E18F /* AIUsageWidgetExtension */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = C6EC973866E4485CACDE282A /* Build configuration list for PBXNativeTarget "AIUsageWidgetExtension" */;
-			buildPhases = (
-				C5340DD6ED894BECA850FF15 /* Sources */,
-				6661A675D26F412A8F5DF7B5 /* Resources */,
-			);
-			buildRules = (
-			);
-			name = AIUsageWidgetExtension;
-			productName = AIUsageWidgetExtension;
-			productReference = A3D3956385664B319A3EBE17 /* AIUsageWidgetExtension.appex */;
-			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -156,9 +110,6 @@
 				LastUpgradeCheck = 2700;
 				TargetAttributes = {
 					BE52108D0708423F94F59A2E = {
-						CreatedOnToolsVersion = 15.4;
-					};
-					E63E22B982414DAB84F7E18F = {
 						CreatedOnToolsVersion = 15.4;
 					};
 				};
@@ -178,19 +129,11 @@
 			projectRoot = "";
 			targets = (
 				BE52108D0708423F94F59A2E /* AIUsage */,
-				E63E22B982414DAB84F7E18F /* AIUsageWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		6661A675D26F412A8F5DF7B5 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			files = (
-				65D4A614872A4C18BE5E6305 /* Assets.xcassets in Resources */,
-				5A11ED000000000000000064 /* Localizable.xcstrings in Resources */,
-			);
-		};
 		F5453B49C330463DB8BA5C8A /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
@@ -231,15 +174,9 @@
 				5A11ED000000000000000072 /* CastChannel.swift in Sources */,
 				5A11ED000000000000000074 /* CastController.swift in Sources */,
 				5A11ED000000000000000076 /* CastPopover.swift in Sources */,
+				5A11ED000000000000000082 /* MenuPanel.swift in Sources */,
 				5A11ED000000000000000054 /* Components.swift in Sources */,
 				5A11ED000000000000000052 /* DashboardStore.swift in Sources */,
-			);
-		};
-		C5340DD6ED894BECA850FF15 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			files = (
-				001BC1EC8C174E3C9BF6ED16 /* AIUsageWidget.swift in Sources */,
-				5A11ED000000000000000003 /* Shared.swift in Sources */,
 			);
 		};
 /* End PBXSourcesBuildPhase section */
@@ -380,57 +317,9 @@
 			};
 			name = Release;
 		};
-		B320F5DCA04D46C2AA581769 /* Debug configuration for PBXNativeTarget "AIUsageWidgetExtension" */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = AIUsageWidget/AIUsageWidget.entitlements;
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEAD_CODE_STRIPPING = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = AIUsageWidget/Info.plist;
-				LE_SWIFT_VERSION = 5.0;
-				MARKETING_VERSION = 0.10.1;
-				PRODUCT_BUNDLE_IDENTIFIER = com.stevenlam.AIUsage.AIUsageWidgetV2;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = YES;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Debug;
-		};
-		B5F1233A09FA415BB6999F41 /* Release configuration for PBXNativeTarget "AIUsageWidgetExtension" */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = AIUsageWidget/AIUsageWidget.entitlements;
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEAD_CODE_STRIPPING = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = AIUsageWidget/Info.plist;
-				LE_SWIFT_VERSION = 5.0;
-				MARKETING_VERSION = 0.10.1;
-				PRODUCT_BUNDLE_IDENTIFIER = com.stevenlam.AIUsage.AIUsageWidgetV2;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = YES;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		C6EC973866E4485CACDE282A /* Build configuration list for PBXNativeTarget "AIUsageWidgetExtension" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				B320F5DCA04D46C2AA581769 /* Debug configuration for PBXNativeTarget "AIUsageWidgetExtension" */,
-				B5F1233A09FA415BB6999F41 /* Release configuration for PBXNativeTarget "AIUsageWidgetExtension" */,
-			);
-			defaultConfigurationName = Release;
-		};
 		EAF6267C15B84F15A09A99BD /* Build configuration list for PBXNativeTarget "AIUsage" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

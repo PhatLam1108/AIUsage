@@ -8,7 +8,7 @@
 #   ~/Library/Application Support/AIUsage/bin/        this script and its siblings
 #   ~/Library/Application Support/AIUsage/config.json providers on/off, Gemini project, remote hosts
 #   ~/Library/Application Support/AIUsage/ClaudeUsageHelper.app  WebKit helper (web sign-ins)
-#   ~/.ai_usage_cache.json                             merged result read by the app and widget
+#   ~/.ai_usage_cache.json                             merged result read by the app
 
 # LaunchAgents and GUI-launched apps get a minimal PATH that lacks ~/.local/bin
 # and Homebrew, so `claude`/`agy` aren't found. Add them explicitly.
@@ -89,6 +89,55 @@ with open(lock, 'w') as lf:
         if prev_at:
             frag['fetched_at'] = prev_at
     data[provider] = frag
+    # Antigravity reports only the current weekly percentage of each bucket (Gemini, Claude/GPT,
+    # the premium model). Per account and bucket: keep the last three readings and work on their
+    # median (single readings wobble by about a point), and add what rises above the week's
+    # highest median to today's total and to the current hour. A new week is recognised by the
+    # reset time moving on by more than half a day. Sum of a week's days = that week's figure.
+    # Kept per Google account (email), not per slot: the main slot follows whatever agy on this
+    # Mac is signed in to, so a switch must not mix two accounts' weeks. No email, no record.
+    email_key = (frag.get('email') or '').strip().lower()
+    if fresh and provider.startswith('agy') and email_key:
+        import datetime as dt
+        def when(x):
+            try: return dt.datetime.strptime(x or '', '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=dt.timezone.utc)
+            except Exception: return None
+        hist = data.setdefault('agyhist', {})
+        a = hist.setdefault(email_key, {})
+        a['email'] = frag.get('email')
+        today = time.strftime('%Y-%m-%d', time.localtime())
+        hour = time.strftime('%Y-%m-%dT%H', time.localtime())
+        # bucket -> (reading, reset, days key, last key, hours key)
+        for b, dk, lk, hk in (('gemini', 'days', 'last', 'hours'), ('claude_gpt', 'days_cg', 'last_cg', 'hours_cg'),
+                              ('premium', 'days_pm', 'last_pm', 'hours_pm')):
+            w = frag.get(b + '_weekly_x', frag.get(b + '_weekly') if b == 'gemini' else None)
+            if not isinstance(w, (int, float)) or w < 0:
+                continue
+            reset_s = frag.get(b + '_weekly_reset') or ''
+            reset = when(reset_s)
+            d = a.setdefault(dk, {}); h = a.setdefault(hk, {})
+            last = a.get(lk)
+            last_reset = when((last or {}).get('reset'))
+            if last is None or 'x' not in last:
+                # First reading: if the week began today, the whole percentage was used today.
+                if last is None and reset and not d and w > 0 and (reset - dt.timedelta(days=7)).astimezone().strftime('%Y-%m-%d') == today:
+                    d[today] = round(w, 2)
+                raw, peak = [w], w
+            else:
+                # An untouched bucket has no reset time; one appearing is the week starting.
+                new_week = (reset is not None and last_reset is not None and reset - last_reset > dt.timedelta(hours=12)) \
+                           or (reset is not None and last_reset is None and last.get('w', 0) > w)
+                raw = [w] if new_week else (last.get('raw') or [last['w']])[-2:] + [w]
+                m = sorted(raw)[(len(raw) - 1) // 2]           # median; of two, the lower
+                peak = 0 if new_week else max(last.get('peak', last['w']), 0)
+                used = round(max(0, m - peak), 2)
+                if used > 0:
+                    d[today] = round(d.get(today, 0) + used, 2)
+                    h[hour] = round(h.get(hour, 0) + used, 2)
+                peak = max(peak, m)
+            a[lk] = {'w': w, 'raw': raw, 'peak': peak, 'x': True, 'reset': reset_s, 'at': now}
+            for k in sorted(d)[:-21]: del d[k]
+            for k in sorted(h)[:-72]: del h[k]
     tmp = cache + '.tmp'
     json.dump(data, open(tmp, 'w'), indent=2)
     os.replace(tmp, cache)
@@ -110,8 +159,9 @@ claude)
   # would let them clobber each other's raw dump mid-parse.
   RAW="$TMPDIR_USAGE/claude_web_raw.txt"
   HELPER_RC=0
-  # The Anthropic Console (API platform) dashboard is read in parallel: it holds
-  # the monthly API credit that comes with the Max and Ultra plans.
+  # The Anthropic Console (API platform) dashboard holds the monthly API credit that comes
+  # with the Max and Ultra plans. Started alongside, but the helper runs one copy at a time
+  # (shared cookie file, see ClaudeHelper.swift), so the two pages load one after the other.
   RAW_API="$TMPDIR_USAGE/console_raw.txt"
   API_RC=0
   if [ -x "$HELPER" ]; then
@@ -390,6 +440,16 @@ def roll(iso, hours):
         return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     except Exception:
         return iso
+def extras(u):
+    # What else the usage answer says about the account: whether a limit is hit right
+    # now, bought credit, and which models the plan can use.
+    rl = u.get('rate_limit') or {}
+    cr = u.get('credits') or {}
+    try: bal = float(cr.get('balance') or 0)
+    except Exception: bal = 0.0
+    return {"limit_reached": bool(rl.get('limit_reached')) or rl.get('allowed') is False,
+            "credit_balance": bal, "credit_unlimited": bool(cr.get('unlimited')),
+            "models": sorted(k for k, v in (u.get('model_usage') or {}).items() if (v or {}).get('available'))}
 rl = codex.get('rate_limit') or {}
 # 2026-07: OpenAI reshuffled the windows — primary_window became the 7-DAY
 # window (limit_window_seconds=604800) and secondary_window turned null. The
@@ -418,6 +478,7 @@ if windows:
         "weekly_reset": w_reset,
         "_fresh": True,
     }
+    frag.update(extras(codex))
     print(json.dumps(frag))
 else:
     # API blocked/empty (chatgpt.com often refuses non-browser clients).
@@ -487,6 +548,98 @@ else:
             print("{}")
 PYEOF
 )
+  # The signed-in account's email, read from the id token, for the Accounts window and dashboard.
+  FRAGMENT=$(printf '%s' "$FRAGMENT" | python3 -c '
+import json, sys, base64
+try:
+    frag = json.load(sys.stdin)
+except Exception:
+    print(""); sys.exit(0)
+try:
+    tok = json.load(open(sys.argv[1])).get("tokens", {}).get("id_token", "").split(".")[1]
+    frag["email"] = json.loads(base64.urlsafe_b64decode(tok + "=" * (-len(tok) % 4))).get("email", "")
+except Exception:
+    pass
+print(json.dumps(frag))' "$HOME/.codex/auth.json" 2>/dev/null)
+
+  # Extra ChatGPT accounts (config codex_accounts): the same usage endpoint with each account's
+  # own token from its CODEX_HOME. Prints one "<cache key><TAB><fragment>" line per account.
+  python3 - "$AIU_CONFIG" "$HOME/Library/Application Support/AIUsage/codex" 2>> /tmp/ai_usage_err.log << 'PYEOF' |
+import json, sys, os, re, base64, urllib.request, urllib.error
+from datetime import datetime, timezone, timedelta
+try:
+    accounts = json.load(open(sys.argv[1])).get("codex_accounts", [])
+except Exception:
+    accounts = []
+try:
+    cache = json.load(open(os.path.expanduser("~/.ai_usage_cache.json")))
+except Exception:
+    cache = {}
+def iso(ts):
+    try: return datetime.fromtimestamp(float(ts), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except Exception: return ""
+for a in accounts:
+    aid = str(a.get("id", ""))
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", aid):
+        continue
+    key = "codex_" + aid
+    prev = dict(cache.get(key) or {})
+    try:
+        t = json.load(open(os.path.join(sys.argv[2], aid, "auth.json"))).get("tokens", {})
+    except Exception:
+        continue                                   # not signed in yet
+    email = prev.get("email", "")
+    try:
+        p = t.get("id_token", "").split(".")[1]
+        email = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))).get("email", email)
+    except Exception:
+        pass
+    H = {"Authorization": "Bearer " + t.get("access_token", ""), "Accept": "application/json", "User-Agent": "codex_cli_rs"}
+    if t.get("account_id"):
+        H["ChatGPT-Account-Id"] = t["account_id"]
+    try:
+        u = json.load(urllib.request.urlopen(urllib.request.Request("https://chatgpt.com/backend-api/wham/usage", headers=H), timeout=15))
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            prev.update({"needs_login": True, "email": email})
+            print(key + "\t" + json.dumps(prev))
+        continue
+    except Exception:
+        continue
+    rl = u.get("rate_limit") or {}
+    frag = {"session": -1, "weekly": -1, "session_reset": "", "weekly_reset": "",
+            "plan": (u.get("plan_type") or "plus").upper(), "email": email, "needs_login": False, "_fresh": True}
+    for w in (rl.get("primary_window"), rl.get("secondary_window")):
+        if not w:
+            continue
+        ts = w.get("reset_at") or w.get("resets_at")
+        if not ts and w.get("reset_after_seconds") is not None:
+            ts = datetime.now(timezone.utc).timestamp() + w["reset_after_seconds"]
+        if (w.get("limit_window_seconds") or 0) >= 3 * 86400:
+            frag["weekly"], frag["weekly_reset"] = round(w.get("used_percent", 0)), iso(ts)
+        else:
+            frag["session"], frag["session_reset"] = round(w.get("used_percent", 0)), iso(ts)
+    cr = u.get("credits") or {}
+    try: bal = float(cr.get("balance") or 0)
+    except Exception: bal = 0.0
+    frag.update({"limit_reached": bool(rl.get("limit_reached")) or rl.get("allowed") is False,
+                 "credit_balance": bal, "credit_unlimited": bool(cr.get("unlimited")),
+                 "models": sorted(k for k, v in (u.get("model_usage") or {}).items() if (v or {}).get("available"))})
+    # This account's own banked reset credits.
+    try:
+        rc = json.load(urllib.request.urlopen(urllib.request.Request(
+            "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits", headers=H), timeout=15))
+        frag["resets"] = {"available": rc.get("available_count", 0),
+                          "credits": [{"id": c.get("id"), "title": c.get("title"), "granted": c.get("granted_at"),
+                                       "expires": c.get("expires_at"), "status": c.get("status")} for c in rc.get("credits") or []]}
+    except Exception:
+        if prev.get("resets"):
+            frag["resets"] = prev["resets"]
+    print(key + "\t" + json.dumps(frag))
+PYEOF
+  while IFS=$'\t' read -r KEY FRAG; do
+    [ -n "$KEY" ] && printf '%s' "$FRAG" | merge_fragment "$KEY"
+  done
   ;;
 
 agy|agymain|agyextra)
@@ -508,8 +661,11 @@ agy|agymain|agyextra)
     # Drive the agy CLI exactly like a human: wait until the prompt is ready,
     # type /usage, and quit the instant the quota panel has rendered.
     # Pattern-matching (not fixed sleeps) keeps this as fast as doing it by hand (~5s).
-    (cd "$home" && HOME="$home" /usr/bin/expect << 'EXPEOF') > /dev/null 2>&1
-set rows 40
+    # One capture per account at a time: two agy runs on the same HOME at once (the app's
+    # launch refresh plus the scheduled one) made the second see no sign-in and flag the
+    # account as signed out.
+    (cd "$home" && HOME="$home" /usr/bin/lockf -k -t 120 "$home/.aiusage_capture.lock" /usr/bin/expect << 'EXPEOF') > /dev/null 2>&1
+set rows 100
 set cols 120
 stty rows $rows columns $cols
 spawn -noecho $env(AGY_BIN)
@@ -528,7 +684,7 @@ expect {
 # painted onto the banner. Wait for it (best-effort) so the parser can read the
 # real plan instead of falling back to a default.
 set timeout 6
-expect -re {Google [A-Za-z]}
+expect -re {\((Google|Antigravity) [A-Za-z]}
 send "/usage\r"
 # Each of the 4 quota buckets renders a "NN.NN%" bar. Wait for the 1st (agy
 # fetches over the network, variable), then the other 3 follow within ~1s; quit
@@ -538,6 +694,9 @@ expect -re {[0-9]+\.[0-9]+%}
 set timeout 3
 expect -re {[0-9]+\.[0-9]+%}
 expect -re {[0-9]+\.[0-9]+%}
+expect -re {[0-9]+\.[0-9]+%}
+# A 5th bar on plans with a separate premium-model bucket ("Gemini 4 Argon"); best effort.
+set timeout 2
 expect -re {[0-9]+\.[0-9]+%}
 sleep 1
 exec kill -9 $agypid
@@ -561,6 +720,8 @@ g_plan = "AI PRO"
 ok = False
 signed_out = False
 matched = set()   # which buckets were actually read from the panel
+log_has_5h = True
+seen_groups = set()   # optional groups the panel actually shows
 
 def cached():
     try:
@@ -595,6 +756,8 @@ except Exception:
 
 log = os.environ.get("AGY_LOG", "")
 g_ver = ""
+premium_name = ""
+group_models = {}
 if log and os.path.exists(log) and os.path.getsize(log) > 100:
     raw = open(log, 'rb').read().decode('utf-8', errors='replace')
     clean = re.sub(r'\x1b\[\?[0-9;]*[a-zA-Z$]', '', raw)
@@ -607,11 +770,13 @@ if log and os.path.exists(log) and os.path.getsize(log) > 100:
     clean = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', clean)
     lines = [l.strip() for l in clean.split('\n') if l.strip()]
     signed_out = any('select login method' in l.lower() for l in lines)
+    log_has_5h = any('five hour' in l.lower() for l in lines)
 
     for line in lines:
-        m = re.search(r'\(Google (.+?)\)', line)
+        # "(Google AI Pro)", or "(Antigravity Starter Quota)" on accounts without a paid plan.
+        m = re.search(r'\((?:Google|Antigravity) (.+?)\)', line)
         if m:
-            g_plan = m.group(1).upper(); break
+            g_plan = re.sub(r'\s+Quota$', '', m.group(1)).upper(); break
 
     # Gemini model version, read from the banner ("Gemini 3.7 Flash ...") so the
     # UI label tracks Google's version bumps (3.5 -> 3.7 -> ...) automatically.
@@ -621,15 +786,26 @@ if log and os.path.exists(log) and os.path.getsize(log) > 100:
             g_ver = m.group(1); break
 
     group = None
+    premium_name = ""
+    group_models = {}
     for i, line in enumerate(lines):
-        if 'GEMINI MODELS' in line.upper():
+        up = line.upper()
+        if 'GEMINI MODELS' in up:
             group = 'gemini'
-        elif 'CLAUDE AND GPT' in line.upper():
+        elif 'CLAUDE AND GPT' in up:
             group = 'claude_gpt'
+            seen_groups.add(group)
+        elif line == up and re.fullmatch(r'GEMINI [\d.]+ [A-Z]+', up):
+            # A premium model with its own weekly bucket ("GEMINI 4 ARGON").
+            group = 'premium'
+            premium_name = line.title()
+        elif group and line.startswith('Models within this group:'):
+            group_models[group] = [x.strip() for x in line.split(':', 1)[1].split(',') if x.strip()]
         elif group:
             m = re.search(r'(\d{1,3}\.\d{2})%', line)
             if m:
-                used = round(100 - float(m.group(1)))
+                exact = round(100 - float(m.group(1)), 2)
+                used = round(exact)
                 ctx = ' '.join(lines[max(0,i-3):i+1]).lower()
                 # The "Refreshes in ..." string is on a nearby line.
                 reset = ""
@@ -646,6 +822,9 @@ if log and os.path.exists(log) and os.path.getsize(log) > 100:
                     key = f'{group}_{window if window=="weekly" else "5h"}'
                     if key not in matched:
                         vals[key] = -1 if avail else used
+                        # Two decimals as the panel shows them, for the per-day record: whole
+                        # numbers flicker (42.51 -> 43, 42.49 -> 42) and hid real use.
+                        resets[f'{key}_x'] = 0.0 if avail else exact
                         resets[f'{key}_reset'] = '' if avail else reset
                         matched.add(key)
                         ok = True
@@ -660,9 +839,20 @@ email = email or prev.get("email", "")
 # bucket). C+G 5h often shows "Quota available" with no %, so it's optional.
 # A partial capture (parallel runs occasionally render only part of the panel)
 # must NOT overwrite good cached values with zeros / blank resets.
-complete = {"gemini_weekly", "gemini_5h", "claude_gpt_weekly"}.issubset(matched)
+# Some accounts have no Claude/GPT group at all (only "GEMINI MODELS" on the panel), and
+# accounts on the free Starter quota have no 5-hour limit either, only the weekly one.
+has_5h = log_has_5h
+need = {"gemini_weekly"} | ({"gemini_5h"} if has_5h else set())
+if "claude_gpt" in seen_groups:
+    need.add("claude_gpt_weekly")
+complete = need.issubset(matched)
 if ok and complete:
     out = {**vals, **resets, "plan": g_plan, "gemini_ver": g_ver, "_fresh": True}
+    if not has_5h:
+        out["gemini_5h"] = -1
+        out["gemini_5h_none"] = True   # no 5-hour limit on this account at all
+    if premium_name: out["premium_name"] = premium_name
+    if group_models: out["group_models"] = group_models
     if email:
         out["email"] = email
     print(json.dumps(out))
@@ -674,7 +864,14 @@ else:
 PYEOF
   }
 
-  [ "$PROVIDER" != "agyextra" ] && echo "$(agy_capture "$HOME" agy)" | merge_fragment agy
+  # The main account has its own HOME and keychain too (id "main") once it was signed in from
+  # the Accounts window, so agy sessions the user runs, which keep one shared sign-in and write
+  # it back when they refresh their token, cannot switch it. Before that, the shared sign-in.
+  MAIN_HOME="$HOME"
+  if [ -d "$AIU_SUPPORT/agy/main/Library/Keychains" ] && "$SELF_DIR/agy_account.sh" prepare main >/dev/null 2>&1; then
+    MAIN_HOME="$AIU_SUPPORT/agy/main"
+  fi
+  [ "$PROVIDER" != "agyextra" ] && echo "$(agy_capture "$MAIN_HOME" agy)" | merge_fragment agy
   # Extra accounts from the Accounts window, one after another: parallel agy runs
   # occasionally render only part of the panel.
   [ "$PROVIDER" = "agymain" ] || for ID in $(python3 -c '
@@ -1183,6 +1380,14 @@ out["daily"] = [{"d": d["date"],
                  "models": {m["model"]: round(m.get("credits", 0), 2) for m in d.get("models") or [] if m.get("credits", 0) > 0},
                  "surfaces": {k: round(v, 2) for k, v in (d.get("product_surface_usage_values") or {}).items() if v > 0}}
                 for d in daily.get("data") or []]
+# Credits each day's Codex work would have cost (what the plan covered, in purchasable
+# credits): the Analytics tab's daily counts. Turned into dollars in the app. Best effort.
+try:
+    cs = end - timedelta(days=13)
+    uc = get(f"/wham/analytics/daily-workspace-usage-counts?start_date={cs}&end_date={end}&group_by=day&workspace_user=true")
+    out["credits_daily"] = {d["date"]: round((d.get("totals") or {}).get("credits") or 0, 2) for d in uc.get("data") or []}
+except Exception as e:
+    import sys; print("codexhist credits:", e, file=sys.stderr)
 # Banked "rate limit reset" credits (Full reset = weekly + 5h): what is left, when
 # it expires, and the grant/use history of the last 30 days. Best effort — the
 # limit history above must still land if this endpoint errors.
@@ -1213,6 +1418,3 @@ esac
 
 echo "$FRAGMENT" | merge_fragment "$PROVIDER"
 
-# (Widget redraw is handled by the refresh intent's reloadAllTimelines and by the
-# widget's own timeline policy — not by killing the extension, which is unreliable
-# and would also kill the in-flight refresh intent.)

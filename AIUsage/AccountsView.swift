@@ -187,9 +187,16 @@ final class AccountsModel {
 
     // MARK: Extra Antigravity accounts
 
-    static let maxAgyAccounts = 2      // plus the main one: 3 in all
+    static let maxAgyAccounts = 4      // plus the main one: 5 in all
 
     func agyEmail(_ key: String) -> String { section(key)["email"] as? String ?? "" }
+
+    /// The main agy sign-in's email when an extra account is signed in to the same Google account.
+    var agyMainDuplicate: String? {
+        let main = agyEmail("agy").lowercased()
+        guard !main.isEmpty, config.agyAccounts.contains(where: { agyEmail($0.cacheKey).lowercased() == main }) else { return nil }
+        return agyEmail("agy")
+    }
 
     func agyAccountState(_ a: AgyAccount) -> SourceState {
         let g = section(a.cacheKey)
@@ -217,9 +224,25 @@ final class AccountsModel {
         Shell.openInTerminal("""
         echo \(q(start))
         /bin/bash \(q(AppPaths.agyAccount)) login \(a.id)
+        touch \(q(AppPaths.triggerFile))
         echo \(q(done))
         """)
         note["agy-" + a.id] = String(localized: "Đã mở Terminal. Đăng nhập xong thì bấm làm mới.")
+    }
+
+    /// Signs the main account in with its own HOME and keychain (id "main"), like the extra
+    /// accounts, so agy sessions the user runs no longer change it.
+    func loginAgyMain() {
+        let q: (String) -> String = { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let start = String(localized: "AIUsage: đăng nhập tài khoản Antigravity chính, riêng cho AIUsage. Chọn Google OAuth và đăng nhập đúng tài khoản chính. Đăng nhập xong gõ /quit để thoát agy.")
+        let done = String(localized: "Xong. AIUsage sẽ tự cập nhật trong vài giây.")
+        Shell.openInTerminal("""
+        echo \(q(start))
+        /bin/bash \(q(AppPaths.agyAccount)) login main
+        touch \(q(AppPaths.triggerFile))
+        echo \(q(done))
+        """)
+        note["agy"] = String(localized: "Đã mở Terminal để đăng nhập tài khoản chính.")
     }
 
     /// Asks first, then deletes the account's keychain, folder and numbers.
@@ -237,6 +260,62 @@ final class AccountsModel {
             Shell.run("/bin/bash", [AppPaths.agyAccount, "remove", a.id], timeout: 30)
             DispatchQueue.main.async { self.reload() }
         }
+    }
+
+    // MARK: Extra ChatGPT accounts
+
+    static let maxCodexAccounts = 2    // plus the main one: 3 in all
+
+    func codexEmail(_ key: String) -> String { section(key)["email"] as? String ?? "" }
+
+    func codexAccountState(_ a: CodexAccount) -> SourceState {
+        let s = section(a.cacheKey)
+        if s["needs_login"] as? Bool == true { return .needsLogin }
+        if s["session"] != nil || s["weekly"] != nil { return .connected(fetched(a.cacheKey)) }
+        if !FileManager.default.fileExists(atPath: a.home + "/auth.json") { return .notSetUp(String(localized: "Chưa đăng nhập.")) }
+        return .notSetUp(String(localized: "Đã đăng nhập, đang chờ lần lấy số đầu tiên."))
+    }
+
+    /// Adds an account and opens its sign-in right away.
+    func addCodexAccount() {
+        guard config.codexAccounts.count < Self.maxCodexAccounts else { return }
+        let a = CodexAccount()
+        config.codexAccounts.append(a)
+        save()
+        loginCodex(a)
+    }
+
+    /// Opens Terminal on `codex login` with this account's own CODEX_HOME. The ChatGPT sign-in
+    /// happens in the browser; the main ~/.codex sign-in is not touched.
+    func loginCodex(_ a: CodexAccount) {
+        save()
+        try? FileManager.default.createDirectory(atPath: a.home, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let q: (String) -> String = { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let start = String(localized: "AIUsage: đăng nhập tài khoản ChatGPT phụ. Trình duyệt sẽ mở, đăng nhập đúng tài khoản ChatGPT muốn thêm.")
+        let done = String(localized: "Xong. Quay lại AIUsage và bấm làm mới ở khung ChatGPT.")
+        Shell.openInTerminal("""
+        echo \(q(start))
+        CODEX_HOME=\(q(a.home)) codex login
+        touch \(q(AppPaths.triggerFile))
+        echo \(q(done))
+        """)
+        note["codex-" + a.id] = String(localized: "Đã mở Terminal. Đăng nhập xong thì bấm làm mới.")
+    }
+
+    /// Asks first, then deletes the account's sign-in folder and numbers.
+    func removeCodex(_ a: CodexAccount) {
+        let alert = NSAlert()
+        let label = a.name.isEmpty ? codexEmail(a.cacheKey) : a.name
+        alert.messageText = String(localized: "Xoá tài khoản ChatGPT \(label)?")
+        alert.informativeText = String(localized: "AIUsage xoá phiên đăng nhập và số liệu của tài khoản này trên máy. Tài khoản ChatGPT không bị ảnh hưởng.")
+        alert.addButton(withTitle: String(localized: "Xoá"))
+        alert.addButton(withTitle: String(localized: "Huỷ"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        config.codexAccounts.removeAll { $0.id == a.id }
+        save()
+        try? FileManager.default.removeItem(atPath: a.home)
+        reload()
     }
 
     func addHost() { config.remoteHosts.append(RemoteHost()) }
@@ -423,7 +502,57 @@ struct AccountsView: View {
                 hint("Lệnh codex login mở trình duyệt để đăng nhập ChatGPT. Xong thì bấm làm mới.")
             }
             noteText("codex")
+            if model.codexCLI != nil { codexAccounts }
         }
+    }
+
+    /// The main ~/.codex sign-in, then the extra ChatGPT accounts, each with its own sign-in.
+    private var codexAccounts: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Tài khoản").font(.system(size: 11.5, weight: .semibold))
+                Spacer()
+                if model.config.codexAccounts.count < AccountsModel.maxCodexAccounts {
+                    Button { model.addCodexAccount() } label: { Label("Thêm tài khoản", systemImage: "plus") }
+                        .buttonStyle(.glass).controlSize(.small)
+                }
+            }
+            HStack(spacing: 6) {
+                Circle().fill(model.codexState.color).frame(width: 7, height: 7)
+                Text(model.codexEmail("codex").isEmpty ? String(localized: "Tài khoản đang đăng nhập trong Codex") : model.codexEmail("codex"))
+                    .font(.system(size: 11.5))
+                Text("chính").font(.system(size: 10.5)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
+            ForEach($model.config.codexAccounts) { $a in codexAccountRow($a) }
+            hint("Mỗi tài khoản phụ có phiên đăng nhập riêng trong thư mục của AIUsage, không ảnh hưởng tới Codex bạn đang dùng. Tối đa 3 tài khoản.")
+        }
+    }
+
+    private func codexAccountRow(_ a: Binding<CodexAccount>) -> some View {
+        let acc = a.wrappedValue
+        let state = model.codexAccountState(acc)
+        let email = model.codexEmail(acc.cacheKey)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle().fill(state.color).frame(width: 7, height: 7)
+                TextField("", text: a.name, prompt: Text("Tên hiển thị (tuỳ chọn)"))
+                    .textFieldStyle(.roundedBorder).frame(width: 170)
+                    .onSubmit { model.save() }
+                Text(email.isEmpty ? String(localized: "Chưa đăng nhập") : email)
+                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 6)
+                Button(state.isConnected ? "Đăng nhập lại…" : "Đăng nhập…") { model.loginCodex(acc) }
+                    .buttonStyle(.glass).controlSize(.small)
+                Button { model.removeCodex(acc) } label: { Image(systemName: "trash") }
+                    .buttonStyle(.glass).controlSize(.small).help("Xoá tài khoản này")
+            }
+            noteText("codex-" + acc.id)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
     }
 
     private var agyPanel: some View {
@@ -464,12 +593,25 @@ struct AccountsView: View {
                 Text(model.agyEmail("agy").isEmpty ? String(localized: "Tài khoản đang đăng nhập trong agy") : model.agyEmail("agy"))
                     .font(.system(size: 11.5))
                 Text("chính").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                Button(AppPaths.agyMainIsolated ? "Đăng nhập lại…" : "Đăng nhập riêng…") { model.loginAgyMain() }
+                    .buttonStyle(.glass).controlSize(.small)
+                    .help("Đăng nhập tài khoản chính với Keychain riêng của AIUsage, không dùng chung với agy bạn mở")
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
+            if !AppPaths.agyMainIsolated {
+                hint("Tài khoản chính đang dùng chung đăng nhập với agy bạn mở trong Terminal, nên có thể bị đổi theo. Bấm Đăng nhập riêng để tách ra.")
+            }
+            if let dup = model.agyMainDuplicate {
+                Label("Tài khoản chính đang là \(dup), trùng với một tài khoản phụ. Bấm Đăng nhập lại để chọn đúng tài khoản chính.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11)).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach($model.config.agyAccounts) { $a in agyAccountRow($a) }
-            hint("Mỗi tài khoản phụ có phiên đăng nhập và Keychain riêng trong thư mục của AIUsage, không ảnh hưởng tới agy bạn đang dùng. Tối đa 3 tài khoản.")
+            hint("Mỗi tài khoản phụ có phiên đăng nhập và Keychain riêng trong thư mục của AIUsage, không ảnh hưởng tới agy bạn đang dùng. Tối đa 4 tài khoản phụ.")
         }
     }
 

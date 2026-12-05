@@ -80,6 +80,10 @@ html, body {
 }
 /* --rgb: the brand as numbers for tints; --hi: a brighter shade for fills and box titles.
    Kept saturated: the Nest Hub panel washes pastel tints out to near white. */
+/* Each column: a wash of its brand colour under the top line, fading to black half way down. */
+.col.claude { background: linear-gradient(180deg, rgba(255,106,43,.18), #000 55%); }
+.col.openai { background: linear-gradient(180deg, rgba(0,201,141,.16), #000 55%); }
+.col.gemini { background: linear-gradient(180deg, rgba(61,133,255,.18), #000 55%); }
 .claude { --brand: var(--claude); --rgb: 255, 106, 43; --hi: #ff8a50; }
 .openai { --brand: var(--openai); --rgb: 0, 201, 141; --hi: #1ee3a4; }
 .gemini { --brand: var(--gemini); --rgb: 61, 133, 255; --hi: #6aa3ff; }
@@ -128,10 +132,26 @@ html, body {
 .acct-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .acct-name { color: var(--hi); line-height: 1.2; font-size: 16px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acct-msg { margin-left: auto; font-size: 15px; font-weight: 600; color: var(--orange); white-space: nowrap; }
-.acct-row { margin-top: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.acct-tag { margin-left: auto; font-size: 13.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+/* Four accounts or more: one table, a line per account. */
+.acct.tbl { flex: 1; justify-content: space-between; gap: 0; padding-bottom: 8px; }
+.tbl-head, .tbl-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 14px; align-items: center; }
+.tbl-head span { font-size: 14px; font-weight: 600; color: var(--muted); }
+.tbl-row { border-top: 1px solid var(--edge); padding-top: 4px; }
+.tbl-name { grid-column: span 2; display: flex; color: var(--hi); font-size: 14.5px; font-weight: 650; line-height: 1.15; white-space: nowrap; overflow: hidden; }
+.tbl-name em { margin-left: auto; font-style: normal; font-weight: 600; color: var(--orange); }
+.slim { min-width: 0; }
+.slim .m-val { font-size: 22px; letter-spacing: -0.5px; }
+.slim .s-cd { font-size: 13px; font-weight: 550; color: var(--faint); white-space: nowrap; }
+.slim .bar { height: 5px; margin-top: 3px; }
+.slim .bar > u { top: -3px; bottom: -3px; width: 2px; margin-left: -1px; }
+.acct-row { margin-top: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.mini { min-width: 0; }
 .m-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
 .m-label { white-space: nowrap; font-size: 15px; font-weight: 550; color: var(--muted); }
-.m-val { font-size: 32px; font-weight: 750; letter-spacing: -1px; line-height: 1; }
+.m-val { flex: none; white-space: nowrap; font-size: 27px; font-weight: 750; letter-spacing: -0.8px; line-height: 1; }
+/* Money stands alone on its line and keeps the large size; percentages beside a label are smaller. */
+.m-top > .m-val:only-child { font-size: 32px; letter-spacing: -1px; }
 .m-val.warn { color: var(--orange); } .m-val.crit { color: var(--red); } .m-val.none { color: var(--faint); }
 /* API credit: the balance takes the width it needs, the month's spend gets the rest */
 .acct.money .acct-row { grid-template-columns: auto minmax(0, 1fr); }
@@ -155,6 +175,16 @@ html, body {
 .gem-run b { display: block; font-size: 30px; font-weight: 750; line-height: 1.1; }
 .gem-run.warn b { color: var(--orange); }
 .gem-badge { --hi: #6aa3ff; }
+/* A column with five accounts or more: the Gemini block on one line, labels dropped but the days. */
+.crowded .sec { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 6px; gap: 10px; }
+.crowded .gem-row { align-items: baseline; gap: 12px; }
+.crowded .gem-bal b, .crowded .gem-run b { display: inline; font-size: 22px; }
+.crowded .gem-bal small { display: none; }
+.gem-run small.short { display: none; }
+.crowded .gem-run small { display: none; }
+.crowded .gem-run small.short { display: inline; margin-left: 4px; font-size: 13px; }
+.crowded .sec-title, .crowded .gem-row { white-space: nowrap; }
+.crowded .gem-badge { display: none; }
 
 .login { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; }
 .login b { font-size: 19px; color: var(--orange); }
@@ -175,3 +205,104 @@ body.is-waiting .waiting { display: flex; }
 cast-media-player, touch-controls { display: none !important; }
 
 /* No night dimming here: the Nest Hub adjusts its own brightness to the room (ambient light sensor). */
+
+/* ---------- Second screen: websites and servers (1024x600 stage, every 150 s) ---------- */
+/* Two screens, one on top of the other. Changing screen is a depth move: the screen leaving sinks
+   back (scales down a little and fades), the new one comes forward, and its blocks (header, each
+   column or server card) rise into place one after another. Only opacity and transform, which the
+   Nest Hub draws smoothly. The screen not shown is hidden outright, so the two never overlap. */
+.slides { position: absolute; left: 0; top: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
+.slide { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; opacity: 0; visibility: hidden; }
+.s-usage, body.show-board .s-board { opacity: 1; visibility: visible; z-index: 2; }
+body.show-board .s-usage { opacity: 0; visibility: hidden; z-index: 1; }
+body:not(.has-board) .s-board { display: none; }
+.slide.leave { visibility: visible; z-index: 1; -webkit-animation: s-leave .7s cubic-bezier(.4, 0, .2, 1) both; animation: s-leave .7s cubic-bezier(.4, 0, .2, 1) both; }
+.slide.enter { -webkit-animation: s-enter .9s cubic-bezier(.2, .8, .2, 1) .15s both; animation: s-enter .9s cubic-bezier(.2, .8, .2, 1) .15s both; }
+@-webkit-keyframes s-leave { from { opacity: 1; -webkit-transform: scale(1); } to { opacity: 0; -webkit-transform: scale(.93); } }
+@keyframes s-leave { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.93); } }
+@-webkit-keyframes s-enter { from { opacity: 0; -webkit-transform: scale(1.04); } to { opacity: 1; -webkit-transform: none; } }
+@keyframes s-enter { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+/* The blocks of the new screen rise in, 70 ms apart. */
+.enter .top, .enter .col, .enter .b-head, .enter .b-web, .enter .b-card {
+  -webkit-animation: s-rise .8s cubic-bezier(.2, .8, .2, 1) both; animation: s-rise .8s cubic-bezier(.2, .8, .2, 1) both; }
+@-webkit-keyframes s-rise { from { opacity: 0; -webkit-transform: translate3d(0, 22px, 0) scale(.97); } to { opacity: 1; -webkit-transform: none; } }
+@keyframes s-rise { from { opacity: 0; transform: translate3d(0, 22px, 0) scale(.97); } to { opacity: 1; transform: none; } }
+.enter .top, .enter .b-head { -webkit-animation-delay: .2s; animation-delay: .2s; }
+.enter .col:nth-child(1), .enter .b-web { -webkit-animation-delay: .3s; animation-delay: .3s; }
+.enter .col:nth-child(2), .enter .b-card:nth-child(1) { -webkit-animation-delay: .37s; animation-delay: .37s; }
+.enter .col:nth-child(3), .enter .b-card:nth-child(2) { -webkit-animation-delay: .44s; animation-delay: .44s; }
+.enter .col:nth-child(4), .enter .b-card:nth-child(3) { -webkit-animation-delay: .51s; animation-delay: .51s; }
+.enter .b-card:nth-child(4) { -webkit-animation-delay: .58s; animation-delay: .58s; }
+.enter .b-card:nth-child(5) { -webkit-animation-delay: .65s; animation-delay: .65s; }
+.enter .b-card:nth-child(n+6) { -webkit-animation-delay: .72s; animation-delay: .72s; }
+/* While a finger drags, the screen follows it a little and dims (inline styles, receiver.js). */
+.slides.dragging .slide { transition: none; }
+.slide { transition: transform .35s cubic-bezier(.2, .8, .2, 1), opacity .35s ease; }
+.dots { position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%); display: none; gap: 6px; padding: 4px; z-index: 5; }
+body.has-board .dots { display: flex; }
+.dots i { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.28); transition: width .4s ease, background .4s ease; }
+.dots i:first-child, body.show-board .dots i:last-child { width: 18px; background: rgba(255,255,255,.85); }
+body.show-board .dots i:first-child { width: 6px; background: rgba(255,255,255,.28); }
+.board {
+  position: absolute; left: 50%; top: 50%; width: 1024px; height: 600px; transform-origin: center center;
+  padding: 18px 20px; display: grid; grid-template-rows: 46px minmax(0, 1fr); gap: 14px;
+}
+.b-head { display: flex; align-items: center; gap: 14px; }
+.b-clock { font-size: 34px; font-weight: 700; letter-spacing: -.6px; line-height: 1; }
+.b-date { font-size: 14.5px; color: var(--muted); line-height: 1.35; }
+.b-date b { display: block; color: var(--text); font-weight: 500; font-size: 16px; }
+.b-date b::first-letter { text-transform: uppercase; }
+.b-date .old { color: var(--orange); }
+.b-alerts { margin-left: auto; display: flex; gap: 8px; min-width: 0; }
+.b-al { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 12px; font-size: 14.5px; font-weight: 500; white-space: nowrap; color: #fff;
+  background: linear-gradient(90deg, rgba(255,159,69,.24), rgba(255,159,69,.07)); border: 1px solid rgba(255,159,69,.5); }
+.b-al i { width: 7px; height: 7px; border-radius: 50%; background: var(--orange); }
+.b-al.r { background: linear-gradient(90deg, rgba(255,107,107,.26), rgba(255,107,107,.08)); border-color: rgba(255,107,107,.55); }
+.b-al.r i { background: var(--red); }
+.b-al.g { background: linear-gradient(90deg, rgba(52,199,123,.22), rgba(52,199,123,.06)); border-color: rgba(52,199,123,.45); }
+.b-al.g i { background: var(--green); }
+.b-main { display: grid; grid-template-columns: 500px minmax(0, 1fr); gap: 14px; min-height: 0; }
+.b-panel { background: var(--card); border: 1px solid var(--edge); border-radius: 20px; min-height: 0; }
+.b-web { border-top: 3px solid var(--green); background: linear-gradient(180deg, rgba(52,199,123,.16), #000 160px); }
+.b-web { display: flex; flex-direction: column; padding: 12px 18px 8px; }
+.b-ph { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 6px; }
+.b-ph h2 { font-size: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.b-ph span { font-size: 15px; color: var(--muted); }
+.b-rows { display: flex; flex-direction: column; flex: 1; }
+.b-row { flex: 1; display: grid; grid-template-columns: 10px minmax(0, 1fr) 48px 44px 64px 42px; align-items: center; gap: 8px; border-top: 1px solid rgba(255,255,255,.08); }
+.b-row:first-child { border-top: none; }
+.b-d { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(52,199,123,.2); }
+.b-d.warn { background: var(--orange); box-shadow: 0 0 0 3px rgba(255,159,69,.2); }
+.b-d.down { background: var(--red); box-shadow: 0 0 0 3px rgba(255,107,107,.22); }
+.b-d.off { background: #5b6170; box-shadow: none; }
+.b-dom { font-size: 19.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-srv { font-size: 15px; text-align: center; padding: 2px 0; border-radius: 6px; background: rgba(255,255,255,.1); }
+.b-ms { font-size: 20px; font-weight: 650; text-align: right; white-space: nowrap; }
+.b-ssl { font-size: 16px; text-align: right; color: var(--muted); }
+.p-good { color: var(--green); }
+.p-mid { color: #ffd23f; }
+.b-warn { color: var(--orange) !important; }
+.b-crit { color: var(--red) !important; }
+.b-vps { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-auto-rows: 1fr; gap: 12px; min-height: 0; }
+/* A 3 px line on top of each server card, like the AIUsage columns: orange for PROD, blue for LOCAL,
+   orange or red when the server needs attention, grey when it is only watched over the web. */
+/* Under the line, a wash of the same colour that fades to black about half way down. */
+.b-card { border-top: 3px solid var(--claude); background: linear-gradient(180deg, rgba(255,106,43,.18), #000 60%); }
+.b-card.local { border-top-color: var(--gemini); background: linear-gradient(180deg, rgba(61,133,255,.20), #000 60%); }
+.b-card.off { border-top-color: #5b6170; background: linear-gradient(180deg, rgba(120,128,145,.14), #000 60%); }
+.b-card { padding: 12px 13px 10px; display: flex; flex-direction: column; justify-content: space-between; }
+.b-card.warn { border-color: rgba(255,159,69,.6); border-top-color: var(--orange); background: linear-gradient(180deg, rgba(255,159,69,.14), #000 70%); }
+.b-card.down { border-color: rgba(255,107,107,.6); border-top-color: var(--red); background: linear-gradient(180deg, rgba(255,107,107,.16), #000 70%); }
+.b-ch { display: flex; align-items: center; gap: 6px; }
+.b-ip { font-size: 22px; font-weight: 700; letter-spacing: -.2px; }
+.b-grp { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 3px 7px; border-radius: 6px; color: #0c0f16; background: var(--claude); }
+.b-grp.local { background: var(--gemini); }
+.b-up { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.b-rings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; justify-items: center; }
+.b-rings.dim { opacity: .3; }
+.b-ring { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.b-rv { position: absolute; top: 0; left: 0; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; }
+.b-rl { font-size: 13px; color: var(--muted); letter-spacing: .03em; }
+.b-msg { font-size: 15px; color: var(--red); line-height: 1.5; }
+.b-msg span { color: var(--muted); display: block; }
+.b-msg.off { color: var(--muted); }

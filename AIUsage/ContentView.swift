@@ -1,5 +1,4 @@
 import SwiftUI
-import WidgetKit
 
 // One screen, nothing behind a click. Top: what needs attention, each with its fix.
 // Below: one continuous column per company (Claude, OpenAI, Google), read top to
@@ -24,9 +23,6 @@ struct ContentView: View {
     @State private var frozenLayout: CGSize? = nil
     @State private var lastWindowSize: CGSize = .zero
     // One row height for all three heat charts: the largest the tightest column allows.
-    @State private var heatRow: CGFloat = 30
-    @State private var heatFit: [Int: HeatFit] = [:]
-    @State private var stripHeight: CGFloat = 0
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -36,13 +32,12 @@ struct ContentView: View {
                 let lw = live?.width ?? geo.size.width / scale
                 let lh = live?.height ?? geo.size.height / scale
                 let k = live.map { min(geo.size.width / $0.width, geo.size.height / $0.height) } ?? scale
-                dashboard(now: context.date, width: lw, height: lh)
+                dashboard(now: context.date, width: lw)
                     .frame(width: lw, height: lh, alignment: .top)
                     // Measure the tightest height this width needs on an invisible copy.
                     .background(alignment: .top) {
                         if live == nil {
-                            dashboard(now: context.date, width: lw, height: lh, measuring: false)
-                                .environment(\.heatRowHeight, HeatGrid.minRow)
+                            dashboard(now: context.date, width: lw)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .hidden()
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { naturalHeight = $0 }
@@ -100,11 +95,6 @@ struct ContentView: View {
         .onAppear {
             // First launch: open the Accounts window so the user picks and signs in to their services.
             if !store.config.onboarded { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { openSettings() } }
-            let last = UserDefaults.standard.double(forKey: "lastWidgetReloadAt")
-            if Date().timeIntervalSince1970 - last > 900 {
-                WidgetCenter.shared.reloadAllTimelines()
-                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "lastWidgetReloadAt")
-            }
         }
     }
 
@@ -116,30 +106,25 @@ struct ContentView: View {
 
     // MARK: Layout
 
-    private func dashboard(now: Date, width: CGFloat, height: CGFloat, measuring: Bool = true) -> some View {
+    private func dashboard(now: Date, width: CGFloat) -> some View {
         let col = AppLayout.col(for: width)
         return VStack(spacing: 12) {
             attentionStrip(now: now)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if measuring { stripHeight = $0 } }
-            // Each column flows on its own: a short quota block (e.g. Antigravity with
-            // Gemini only) no longer waits for the tallest column, which left big gaps.
-            HStack(alignment: .top, spacing: AppLayout.gap) {
-                column(0, col, measuring) {
-                    header(store.claude, now: now, refresh: ["claude"])
-                    claudeQuotas(now: now)
-                    claudeCode
-                } bottom: { claudeHourly }
-                column(1, col, measuring) {
-                    header(store.chatgpt, now: now, refresh: ["chatgpt", "codexhist"])
-                    codexQuotas(now: now)
-                    codexCLI(now: now)
-                } bottom: { codexDaily }
-                column(2, col, measuring) {
-                    header(store.agy, now: now, refresh: ["antigravity"])
-                    agyQuotas(now: now)
-                    geminiAPI(now: now)
-                } bottom: { geminiDaily }
+            // Three columns, three tiers (limits, detail, daily chart). A tier is as tall as its
+            // tallest cell, so the dividers run straight across; each cell then spreads its own
+            // blocks or shows more rows to fill its share.
+            TierGrid(gap: AppLayout.gap) {
+                tierOne(store.claude, refresh: ["claude"], now: now) { claudeQuotas(now: now) }
+                tierOne(store.chatgpt, refresh: ["chatgpt", "codexhist"], now: now) { codexQuotas(now: now) }
+                tierOne(store.agy, refresh: ["antigravity"], now: now) { agyQuotas(now: now) }
+                claudeCode
+                codexCLI(now: now)
+                geminiAPI(now: now)
+                claudeHourly
+                codexDaily
+                agyDaily(now: now)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
             .background(alignment: .top) {
                 HStack(spacing: AppLayout.gap) {
                     columnPanel(.claude)
@@ -153,44 +138,17 @@ struct ContentView: View {
         .padding(.bottom, 16)
         .frame(width: width)
         .environment(\.heatWidth, col - 32)   // a section's inner width
-        .onChange(of: HeatInputs(fit: heatFit, height: height, strip: stripHeight)) { _, i in
-            if measuring { fitHeatRow(i) }
-        }
+        // Square cells, the same in all three charts; a short window scales the whole board instead.
+        .environment(\.heatRowHeight, HeatGrid.cellWidth(in: col - 32))
     }
 
-    /// One column's content at its natural height: the top blocks, then the daily chart
-    /// with the shared heat row height. Measures what that chart could grow to.
-    private func column<Top: View, Bottom: View>(_ id: Int, _ width: CGFloat, _ measuring: Bool, @ViewBuilder top: () -> Top,
-                                                 @ViewBuilder bottom: () -> Bottom) -> some View {
+    /// First tier of a column: its header, then the quota blocks, which share out any spare height.
+    private func tierOne<Content: View>(_ p: ProviderData, refresh ids: [String], now: Date,
+                                        @ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 0) {
-            VStack(spacing: 0) { top() }
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if measuring { heatFit[id, default: HeatFit()].top = $0 } }
-            bottom()
-                .environment(\.heatRowHeight, measuring ? heatRow : HeatGrid.minRow)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if measuring { heatFit[id, default: HeatFit()].bottom = $0 } }
-                .onPreferenceChange(HeatRowsKey.self) { n in if measuring { heatFit[id, default: HeatFit()].rows = n } }
-            Spacer(minLength: 0)
+            header(p, now: now, refresh: ids)
+            SpreadStack(spacing: 10) { content() }.padding(.bottom, 14)
         }
-        .frame(width: width)
-        .frame(maxHeight: .infinity, alignment: .top)
-    }
-
-    /// The row height at which the tightest chart exactly fills its column. The space
-    /// comes from the window height, never from the measured columns, which grow with
-    /// the rows and would feed back into a runaway.
-    private func fitHeatRow(_ i: HeatInputs) {
-        let gap = HeatGrid.rowGap
-        let column = i.height - i.strip - 12 - 4 - 16   // VStack spacing, top and bottom padding
-        guard column > 200, i.strip > 0 else { return }
-        let rows = i.fit.values.filter { $0.rows > 0 && $0.bottom > 0 }.map { f -> CGFloat in
-            let overhead = f.bottom - CGFloat(f.rows) * (heatRow + gap)   // title, header, legend
-            return (column - f.top - overhead) / CGFloat(f.rows) - gap
-        }
-        guard let tightest = rows.min() else { return }
-        let r = min(HeatGrid.maxRow, max(HeatGrid.minRow, tightest.rounded(.down)))
-        if abs(r - heatRow) >= 1 { heatRow = r }
     }
 
     /// One company's column: a single surface with a faint brand wash at the top.
@@ -214,7 +172,7 @@ struct ContentView: View {
                     mark()
                     Text(title).font(.system(size: 13, weight: .semibold))
                     Spacer(minLength: 6)
-                    if let note { Text(note).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1) }
+                    if let note { Text(note).font(.system(size: 12.5)).foregroundStyle(.tertiary).lineLimit(1) }
                 }
             }
             content()
@@ -260,8 +218,8 @@ struct ContentView: View {
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(a.tint.opacity(0.15)))
             VStack(alignment: .leading, spacing: 2) {
-                Text(a.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
-                Text(a.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                Text(a.title).font(.system(size: 14.5, weight: .semibold)).lineLimit(1)
+                Text(a.detail).font(.system(size: 13.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 6)
             if let action = a.action, let title = a.actionTitle {
@@ -294,6 +252,7 @@ struct ContentView: View {
         case .refresh(let id, _): return store.loading.contains(id)
         case .refreshMany(let ids): return ids.contains { store.loading.contains($0) }
         case .loginClaude: return store.loading.contains("claude")
+        case .loginConsole: return store.loading.contains("console-login")
         case .loginGoogle: return store.loading.contains("gemini-login")
         case .codexReset: return store.loading.contains("codex-reset")
         case .claudeReset: return store.loading.contains("claude-reset")
@@ -306,6 +265,7 @@ struct ContentView: View {
         case .refresh(let id, _): store.refresh(id)
         case .refreshMany(let ids): ids.forEach(store.refresh)
         case .loginClaude: store.loginClaude()
+        case .loginConsole: store.loginConsole()
         case .loginGoogle: store.loginGoogle()
         case .codexReset: store.useCodexReset()
         case .claudeReset: store.openClaudeResets()
@@ -326,7 +286,7 @@ struct ContentView: View {
             if p.live, isStaleFetch(p.fetchedAt, asOf: now) {
                 StaleBadge(fetchedAt: p.fetchedAt, fontSize: 10.5)
             } else if p.live, let t = p.fetchedAt {
-                Text(Self.clock.string(from: t)).font(.system(size: 11).monospacedDigit()).foregroundStyle(.tertiary)
+                Text(Self.clock.string(from: t)).font(.system(size: 12.5).monospacedDigit()).foregroundStyle(.tertiary)
                     .help("Lần lấy số liệu gần nhất")
             }
             Button { ids.forEach(store.refresh) } label: {
@@ -350,51 +310,60 @@ struct ContentView: View {
 
     private static let tileGrid = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
-    /// The quota block of a subscription, or why there is none.
-    @ViewBuilder private func quotas<Extra: View>(_ p: ProviderData, now: Date, extraTiles: [(BarItem, [String])] = [],
+    /// The quota blocks of a subscription, or why there is none. Each block is its own child
+    /// (not wrapped in one stack) so the tier can spread them.
+    @ViewBuilder private func quotas<Extra: View>(_ p: ProviderData, now: Date, extraTiles: [(BarItem, [String], TileAction?)] = [],
                                                   login: (() -> Void)? = nil, @ViewBuilder extra: () -> Extra) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !p.enabled {
-                NotConnected(text: "Nguồn này đang tắt trong cửa sổ Tài khoản.")
-            } else if p.needsLogin {
-                Text("Phiên đăng nhập đã hết hạn nên số liệu không cập nhật.").font(.system(size: 12)).foregroundStyle(.secondary)
-                if let login {
-                    Button(action: login) {
-                        Label(store.loading.contains(p.id) ? "Đang chờ đăng nhập" : "Đăng nhập lại", systemImage: "person.crop.circle.badge.checkmark")
-                    }
-                    .buttonStyle(.glassProminent).tint(p.color).disabled(store.loading.contains(p.id))
-                } else {
-                    NotConnected(text: "Đăng nhập lại trong cửa sổ Tài khoản.")
+        if !p.enabled {
+            NotConnected(text: "Nguồn này đang tắt trong cửa sổ Tài khoản.").padding(.horizontal, 16)
+        } else if p.needsLogin {
+            Text("Phiên đăng nhập đã hết hạn nên số liệu không cập nhật.").font(.system(size: 12)).foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+            if let login {
+                Button(action: login) {
+                    Label(store.loading.contains(p.id) ? "Đang chờ đăng nhập" : "Đăng nhập lại", systemImage: "person.crop.circle.badge.checkmark")
                 }
-            } else if !p.hasData {
-                NotConnected(text: "Chưa có số liệu. Đăng nhập trong cửa sổ Tài khoản.")
+                .buttonStyle(.glassProminent).tint(p.color).disabled(store.loading.contains(p.id))
+                .padding(.horizontal, 16)
             } else {
-                let tiles = p.bars.filter { $0.window > 0 }.map { ($0, [String]?.none) } + extraTiles.map { ($0.0, Optional($0.1)) }
-                TileRows(count: tiles.count) { i in QuotaTile(bar: tiles[i].0, color: p.color, now: now, footer: tiles[i].1) }
-                if let s = paceStatus(p.bars.map(\.paceInput), now: now) { PaceStatusLine(status: s, fontSize: 11.5) }
-                extra()
+                NotConnected(text: "Đăng nhập lại trong cửa sổ Tài khoản.").padding(.horizontal, 16)
             }
+        } else if !p.hasData {
+            NotConnected(text: "Chưa có số liệu. Đăng nhập trong cửa sổ Tài khoản.").padding(.horizontal, 16)
+        } else {
+            let tiles = p.bars.filter { $0.window > 0 }.map { ($0, [String]?.none, TileAction?.none) }
+                + extraTiles.map { ($0.0, Optional($0.1), $0.2) }
+            TileRows(count: tiles.count) { i in
+                QuotaTile(bar: tiles[i].0, color: p.color, now: now, footer: tiles[i].1, action: tiles[i].2)
+            }
+            .padding(.horizontal, 16)
+            if let s = paceStatus(p.bars.map(\.paceInput), now: now) {
+                PaceStatusLine(status: s, fontSize: 11.5).padding(.horizontal, 16)
+            }
+            extra().padding(.horizontal, 16)
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func claudeQuotas(now: Date) -> some View {
-        var extra: [(BarItem, [String])] = []
+        var extra: [(BarItem, [String], TileAction?)] = []
         if let cl = store.claudeCloud {
             let used = Int((100 * (cl.limit - cl.left) / cl.limit).rounded())
             extra.append((BarItem(String(localized: "Phiên cloud"), min(100, max(0, used)), window: 0,
                                   valueText: usd(cl.left), note: String(localized: "trên \(usd(cl.limit))")),
                           [String(localized: "Cho phiên Claude Code trên cloud"),
-                           cl.expires.map { String(localized: "Hết hạn \(DashboardStore.dayTime.string(from: $0))") } ?? " "]))
+                           cl.expires.map { String(localized: "Hết hạn \(DashboardStore.dayTime.string(from: $0))") } ?? " "], nil))
         }
         if let api = store.claudeAPI {
             let used = Int((100 * (api.grant - api.balance) / api.grant).rounded())
+            // Console session expired: a sign-in button instead of a balance that would read as current.
             extra.append((BarItem(String(localized: "API credit"), min(100, max(0, used)), window: 0,
-                                  valueText: usd(api.balance), note: String(localized: "trên \(usd(api.grant))")),
-                          [api.spendMonth.map { String(localized: "Chi tháng này \(usd($0))") } ?? " ",
-                           String(localized: "Cấp lại khi gia hạn gói")]))
+                                  valueText: usd(api.balance), note: api.needsLogin ? " " : String(localized: "trên \(usd(api.grant))")),
+                          api.needsLogin
+                            ? [String(localized: "Phiên Console đã hết hạn"), String(localized: "Số dư hiện lại sau khi đăng nhập")]
+                            : [api.spendMonth.map { String(localized: "Chi tháng này \(usd($0))") } ?? " ",
+                               String(localized: "Cấp lại khi gia hạn gói")],
+                          api.needsLogin ? TileAction(title: String(localized: "Đăng nhập Console"), busy: store.loading.contains("console-login"),
+                                                      run: store.loginConsole) : nil))
         }
         return quotas(store.claude, now: now, extraTiles: extra, login: store.loginClaude) {
             if !store.claudeResetGrants.isEmpty {
@@ -429,33 +398,63 @@ struct ContentView: View {
         }
     }
 
-    private func codexQuotas(now: Date) -> some View {
-        let r = store.codexHist.resets
+    /// One ChatGPT account: the usual tiles and the reset block. Several: one compact block per
+    /// account (like Antigravity), then the reset block, which belongs to the main account.
+    @ViewBuilder private func codexQuotas(now: Date) -> some View {
+        if store.chatgptMore.isEmpty || !store.chatgpt.enabled {
+            quotas(store.chatgpt, now: now) { codexResets(now: now) }
+        } else {
+            ForEach([store.chatgpt] + store.chatgptMore, id: \.id) { p in
+                let label = p.account.isEmpty ? String(localized: "Tài khoản chính")
+                    : String(p.account.split(separator: "@").first ?? Substring(p.account))
+                let note: String? = p.needsLogin ? String(localized: "cần đăng nhập")
+                    : !p.hasData ? String(localized: "chưa có số") : nil
+                AccountTile(title: label, plan: p.plan, note: note, bars: p.bars.filter { $0.window > 0 },
+                            names: [String(localized: "5 giờ"), String(localized: "Tuần")], color: store.chatgpt.color, now: now,
+                            showsPace: false, flag: p.limitReached ? String(localized: "Chạm giới hạn") : nil,
+                            hint: modelsHint(p))
+                    .padding(.horizontal, 16)
+            }
+            // Reset credits belong to each account: one card each, named.
+            codexResets(now: now, account: store.chatgpt).padding(.horizontal, 16)
+            ForEach(store.chatgptMore, id: \.id) { p in codexResets(now: now, account: p).padding(.horizontal, 16) }
+        }
+    }
+
+    /// Reset credits of one ChatGPT account (nil: the single main account, no name shown),
+    /// with the button to spend one.
+    private func codexResets(now: Date, account: ProviderData? = nil) -> some View {
+        let main = account == nil || account?.id == "chatgpt"
+        let r = main ? store.codexHist.resets : (store.chatgptMoreResets[account?.id ?? ""] ?? CodexResets())
         let credits = r.credits.filter(\.available).sorted { ($0.expires ?? .distantFuture) < ($1.expires ?? .distantFuture) }
-        return quotas(store.chatgpt, now: now) {
-            VStack(alignment: .leading, spacing: 8) {
-                if r.available > 0 {
-                    resetLine(count: r.available, color: .openai,
-                              // Usable any time, as in ChatGPT's own settings (applicable_available_count stays 0 even near the limit).
-                              detail: String(localized: "Đặt lại giới hạn tuần và 5 giờ"),
-                              button: String(localized: "Dùng lượt reset"), enabled: true,
-                              loading: store.loading.contains("codex-reset")) { store.useCodexReset() }
-                    ForEach(credits) { cr in creditRow(cr, now: now) }
-                } else {
-                    HStack(spacing: 6) {
-                        Image(systemName: "ticket").foregroundStyle(.secondary)
-                        Text("Hết lượt reset").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                    }
+        let spinner = "codex-reset" + (main ? "" : "-" + (account?.id ?? ""))
+        let name = account.map { p in p.account.isEmpty ? String(localized: "Tài khoản chính")
+            : String(p.account.split(separator: "@").first ?? Substring(p.account)) }
+        return VStack(alignment: .leading, spacing: 8) {
+            if let name { Text(name).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary) }
+            if r.available > 0 {
+                resetLine(count: r.available, color: .openai,
+                          // Usable any time, as in ChatGPT's own settings (applicable_available_count stays 0 even near the limit).
+                          detail: String(localized: "Đặt lại giới hạn tuần và 5 giờ"),
+                          button: String(localized: "Dùng lượt reset"), enabled: true,
+                          loading: store.loading.contains(spinner)) { store.useCodexReset(account: main ? nil : account?.id) }
+                ForEach(credits) { cr in creditRow(cr, now: now) }
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "ticket").foregroundStyle(.secondary)
+                    Text("Hết lượt reset").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 }
+            }
+            if main {
                 Text(String(localized: "30 ngày qua: được cấp \(r.granted30d), đã dùng \(r.used30d)")
                      + (r.lastUsed.map { ", " + String(localized: "lần gần nhất \(Self.day.string(from: $0))") } ?? ""))
-                    .font(.system(size: 10.5)).foregroundStyle(.tertiary)
-                if let m = store.resetMessage { Text(m).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2) }
+                    .font(.system(size: 12)).foregroundStyle(.tertiary)
             }
-            .padding(11)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.tileBG))
+            if let m = store.resetMessage { Text(m).font(.system(size: 12.5)).foregroundStyle(.secondary).lineLimit(2) }
         }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.tileBG))
     }
 
     /// One Antigravity account: the usual tiles. Several: each tile lists every account
@@ -465,26 +464,28 @@ struct ContentView: View {
         if store.agyMore.isEmpty || !store.agy.enabled {
             quotas(store.agy, now: now) { EmptyView() }
         } else {
-            // One row per account, its 5-hour and weekly quota side by side.
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(spacing: 8) {
-                    ForEach(accounts, id: \.id) { p in
-                        // The part before "@": the name column is narrow.
-                        let label = p.account.isEmpty ? String(localized: "Tài khoản chính")
-                            : String(p.account.split(separator: "@").first ?? Substring(p.account))
-                        let note: String? = p.needsLogin ? String(localized: "cần đăng nhập")
-                            : !p.hasData ? String(localized: "chưa có số") : nil
-                        AccountTile(title: label, plan: p.plan, note: note, bars: p.bars.filter { $0.window > 0 },
-                                    names: [String(localized: "5 giờ"), String(localized: "Tuần")], color: store.agy.color, now: now)
-                    }
-                }
-                // No combined pace line here: it could not say which account it means. The
-                // Needs attention strip reports each account by name.
+            // One block per account, its 5-hour and weekly quota side by side. Compact: no pace
+            // line, so three accounts are about as tall as the other columns' tiles.
+            ForEach(accounts, id: \.id) { p in
+                // The part before "@": the name column is narrow.
+                let label = p.account.isEmpty ? String(localized: "Tài khoản chính")
+                    : String(p.account.split(separator: "@").first ?? Substring(p.account))
+                let note: String? = p.needsLogin ? String(localized: "cần đăng nhập")
+                    : !p.hasData ? String(localized: "chưa có số") : nil
+                AccountTile(title: label, plan: p.plan, note: note, bars: p.bars.filter { $0.window > 0 },
+                            names: [String(localized: "5 giờ"), String(localized: "Tuần")], color: store.agy.color, now: now,
+                            showsPace: false, extras: p.extras, hint: modelsHint(p))
+                    .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // No combined pace line here: it could not say which account it means. The
+            // Needs attention strip reports each account by name.
         }
+    }
+
+    /// Tooltip of an account's name: the full address and the models it can use.
+    private func modelsHint(_ p: ProviderData) -> String {
+        let who = p.account.isEmpty ? p.name : p.account
+        return p.models.isEmpty ? who : who + "\n" + String(localized: "Model dùng được: \(p.models.joined(separator: ", "))")
     }
 
     /// "N lượt reset" with the button to spend one. Hidden by the caller when there are none.
@@ -494,7 +495,7 @@ struct ContentView: View {
             Image(systemName: "ticket.fill").foregroundStyle(color)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title ?? String(localized: "Còn \(count) lượt reset")).font(.system(size: 12.5, weight: .semibold))
-                Text(detail).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                Text(detail).font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 6)
             Button(action: action) {
@@ -512,11 +513,11 @@ struct ContentView: View {
         let soon = cr.expires.map { $0.timeIntervalSince(now) < 3 * 86400 } ?? false
         return HStack(spacing: 6) {
             Text(cr.expires.map { String(localized: "Hết hạn \(DashboardStore.dayTime.string(from: $0))") } ?? cr.title)
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .font(.system(size: 12.5)).foregroundStyle(.secondary)
             Spacer()
             if let e = cr.expires, e > now {
                 Text(String(localized: "còn \(shortCountdown(to: e, from: now))"))
-                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundStyle(soon ? Color.orange : Color.secondary)
                     .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(Capsule().fill((soon ? Color.orange : Color.secondary).opacity(0.14)))
@@ -537,16 +538,20 @@ struct ContentView: View {
             } else if side.requests == 0 {
                 EmptyNote(text: range == .day ? "Không có phiên Claude Code nào trong 24 giờ qua." : "Không có phiên Claude Code nào trong 7 ngày qua.")
             } else {
-                Text("Điều gì đang ăn quota").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                Text("Điều gì đang ăn quota").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.tertiary)
                 driver(side.longSession, "từ phiên chạy liên tục 8 giờ trở lên", String(localized: "Phiên dài và phiên chạy nền cộng dồn rất nhanh."))
                 driver(side.bigContext, "ở context trên 150k token", String(localized: "Dùng /compact giữa chừng, /clear khi đổi việc."))
                 driver(side.subagentHeavy, "từ phiên dùng nhiều subagent",
                        side.subagents.isEmpty ? String(localized: "Không chạy subagent nào.")
                        : side.subagents.prefix(2).map { "\($0.name) \($0.pct)%" }.joined(separator: ", "))
                 Divider().padding(.vertical, 2)
-                ForEach(side.models.prefix(3)) { ShareRow(name: $0.name, pct: $0.pct, color: .claude) }
-                ForEach(side.projects.prefix(3)) { ShareRow(name: $0.name, pct: $0.pct, color: .claude.opacity(0.6)) }
-                Text(sourcesLine).font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
+                // As many model and project rows as the tier has room for.
+                FlexRows(minRows: 2) {
+                    ForEach(side.models.filter { $0.pct > 0 }.prefix(3)) { ShareRow(name: $0.name, pct: $0.pct, color: .claude) }
+                    ForEach(side.projects.prefix(5)) { ShareRow(name: $0.name, pct: $0.pct, color: .claude.opacity(0.6)) }
+                }
+                .clipped()
+                Text(sourcesLine).font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
                     .help("Ước tính từ các phiên Claude Code; không gồm chat trên claude.ai.")
             }
         }
@@ -567,7 +572,7 @@ struct ContentView: View {
                 .frame(width: 58, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                Text(hint).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                Text(hint).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
             }
         }
     }
@@ -586,7 +591,7 @@ struct ContentView: View {
             })
         }
         return section("Claude theo giờ", note: peak.map { $0.pct > 0 ? String(localized: "cao nhất \($0.hour)h, \(Int($0.pct.rounded()))%") : String(localized: "24 giờ qua") }) {
-            if store.config.providers.insights { HeatGrid(rows: rows, header: nil, color: .claude) }
+            if store.config.providers.insights { HeatGrid(rows: rows, header: Array(repeating: " ", count: 6), color: .claude) }
         }
     }
 
@@ -594,8 +599,6 @@ struct ContentView: View {
 
     private func codexCLI(now: Date) -> some View {
         let c = range == .day ? store.insights.codexDay : store.insights.codexWeek
-        let five = store.codexHist.periods.filter { !$0.weekly }
-        let capped = five.filter { $0.pct >= 99.5 }.count
         return section("Codex CLI", note: c.turns > 0 ? String(localized: "\(c.sessions) phiên, \(c.responses) phản hồi") : nil,
                        mark: { Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.openai) }) {
             if !store.config.providers.codex {
@@ -621,49 +624,39 @@ struct ContentView: View {
                                 .foregroundStyle(.tertiary)
                         }
                     }
-                    .font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.85)
+                    .font(.system(size: 12.5)).lineLimit(1).minimumScaleFactor(0.85)
                 }
-                Divider().padding(.vertical, 2)
-                HStack {
-                    Text("Các khung 5 giờ gần đây").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
-                    Spacer()
-                    if !five.isEmpty {
-                        Text(String(localized: "chạm trần \(capped)/\(five.count) lần, 7 ngày")).font(.system(size: 10.5)).foregroundStyle(.tertiary)
-                    }
-                }
-                if five.isEmpty { EmptyNote(text: "Chưa có dữ liệu.") }
-                ForEach(five.prefix(5)) { periodRow($0, now: now) }
-                // The weekly windows too: how full each week ended up.
-                let weeks = store.codexHist.periods.filter(\.weekly)
-                if !weeks.isEmpty {
+                if let w = store.codexHist.weekSpend(now: now) {
+                    // Plan usage priced at what credits sell for: what the week would have cost without the plan.
                     Divider().padding(.vertical, 2)
-                    Text("Các tuần gần đây").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
-                    ForEach(weeks.prefix(3)) { periodRow($0, now: now) }
+                    HStack {
+                        Text("Credit ước tính đã dùng").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.tertiary)
+                        Spacer()
+                        Text(String(localized: "tuần này \(usd(w.usd)), \(Int(w.pct.rounded()))% hạn mức, $0.04/credit"))
+                            .font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
+                    }
+                    FlexRows(minRows: 2) {
+                        ForEach(w.models.prefix(5), id: \.name) { m in
+                            ShareRow(name: m.name.replacingOccurrences(of: "gpt-", with: ""),
+                                     pct: Int((100 * m.usd / w.usd).rounded()), color: .openai,
+                                     detail: String(localized: "\(usd(m.usd)), \(String(format: "%.1f", m.pct))% hạn mức tuần"))
+                        }
+                    }
+                    .clipped()
                 }
             }
         }
     }
 
-    private func periodRow(_ p: CodexPeriod, now: Date) -> some View {
-        let f = DateFormatter(); f.timeZone = .current; f.dateFormat = p.weekly ? "d/M" : "d/M HH:mm"
-        let t = DateFormatter(); t.timeZone = .current; t.dateFormat = p.weekly ? "d/M" : "HH:mm"
-        let live = p.end > now
-        return HStack(spacing: ShareRow.gap) {
-            Text("\(f.string(from: p.start)) - \(t.string(from: p.end))")
-                .font(.system(size: 12).monospacedDigit()).foregroundStyle(live ? Color.primary : Color.secondary)
-                .frame(width: ShareRow.labelWidth, alignment: .leading).lineLimit(1)
-            UsageBar(value: min(100, Int(p.pct.rounded())), color: p.pct >= 99.5 ? .red : .openai, height: 5)
-            Text(String(format: p.pct >= 100 ? "%.0f%%" : "%.1f%%", p.pct))
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(p.pct >= 99.5 ? Color.red : Color.primary)
-                .frame(width: ShareRow.valueWidth, alignment: .trailing)
-        }
-        .help(p.models.map { "\($0.0): \(String(format: "%.1f", $0.1))%" }.joined(separator: "\n")
-              + "\n" + p.surfaces.map { "\(surfaceName($0.0)) \(String(format: "%.1f", $0.1))%" }.joined(separator: ", "))
+    private var codexDaily: some View {
+        modelDaily(title: "Codex theo ngày và model", note: String(localized: "% trên tổng 7 ngày"),
+                   days: store.codexHist.daily, color: .openai)
     }
 
-    private var codexDaily: some View {
-        let days = store.codexHist.daily
+    /// The last 7 days as columns, the four busiest models as rows, each cell its share of
+    /// the 7-day total. Codex and Gemini share it so the two charts read the same way.
+    private func modelDaily(title: LocalizedStringKey, note: String, days: [(day: String, models: [String: Double])],
+                            color: Color) -> some View {
         var totals: [String: Double] = [:]
         for d in days { for (m, v) in d.models { totals[m, default: 0] += v } }
         let all = max(0.0001, totals.values.reduce(0, +))
@@ -676,9 +669,9 @@ struct ContentView: View {
                                 help: "\(m), \(dayLabel(d.day)): \(Int(share.rounded()))%", isNow: d.day == today)
             })
         }
-        return section("Codex theo ngày và model", note: String(localized: "% trên tổng 7 ngày")) {
+        return section(title, note: note) {
             if rows.isEmpty { EmptyNote(text: "Chưa có dữ liệu. Bấm làm mới.") }
-            else { HeatGrid(rows: rows, header: days.map { dayLabel($0.day) }, color: .openai) }
+            else { HeatGrid(rows: rows, header: days.map { dayLabel($0.day) }, color: color) }
         }
     }
 
@@ -700,14 +693,14 @@ struct ContentView: View {
                             Text(g.balance.map(money) ?? "–").font(.system(size: 25, weight: .semibold).monospacedDigit())
                             if let t = g.tier { PlanBadge(tier: t, color: .geminiBlue, fontSize: 8) }
                         }
-                        Text(g.balanceStale ? "Số dư credit, số cũ" : "Số dư credit").font(.system(size: 10.5))
+                        Text(g.balanceStale ? "Số dư credit, số cũ" : "Số dư credit").font(.system(size: 12))
                             .foregroundStyle(g.balanceStale ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(g.runway.map { $0 > 999 ? "999+" : "\($0)" } ?? "–").font(.system(size: 19, weight: .semibold).monospacedDigit())
                             .foregroundStyle((g.runway ?? 999) < 7 ? Color.red : (g.runway ?? 999) < 21 ? Color.orange : Color.primary)
-                        Text("ngày còn đủ").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        Text("ngày còn đủ").font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                     .help("Số dư chia cho mức chi trung bình 7 ngày")
                 }
@@ -721,56 +714,70 @@ struct ContentView: View {
                     Metric(value: money(g.month), label: String(localized: "tháng này"), size: 15)
                 }
                 .help("Chi phí ước tính từ token nhân bảng giá Google, có thể cao hơn AI Studio khoảng 10% vì token cache. Số chính xác lấy từ Billing export khi có.")
+                let peak = g.daily.max { $0.cost < $1.cost }
+                HStack(spacing: 8) {
+                    Metric(value: g.topupAmount.map(money) ?? "–",
+                           label: g.topupDate.map { String(localized: "nạp gần nhất, \(topupDay($0))") } ?? String(localized: "nạp gần nhất"), size: 15)
+                    Metric(value: peak.map { money($0.cost) } ?? "–",
+                           label: peak.map { String(localized: "ngày cao nhất, \(dayLabel($0.day))") } ?? String(localized: "ngày cao nhất"), size: 15)
+                    Metric(value: money(g.daily.reduce(0) { $0 + $1.cost } / Double(max(1, g.daily.count))),
+                           label: String(localized: "trung bình 30 ngày"), size: 15)
+                }
                 Text(String(localized: "Cuối tháng khoảng \(money(g.projectedMonth)), trung bình \(money(g.perDay))/ngày")
                      + (g.aistudioMonth.map { ". " + String(localized: "AI Studio báo \(money($0))") } ?? ""))
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                if let cap = g.tierCap, cap > 0 {
-                    VStack(alignment: .leading, spacing: 3) {
-                        UsageBar(value: min(100, Int(g.month / cap * 100)), color: .geminiBlue, height: 5)
-                        Text("\(money(g.month)) / \(money(cap)) để lên tier kế tiếp").font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                    .font(.system(size: 12.5)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                // Models by share of this month's requests: every model counts, priced or not
+                // (most TTS models have no list price, so a cost share read 0% for all of them).
+                let reqTotal = max(1, g.models.reduce(0) { $0 + $1.requests })
+                let used = g.models.filter { $0.requests > 0 }.sorted { $0.requests > $1.requests }
+                if !used.isEmpty {
+                    Divider().padding(.vertical, 2)
+                    HStack {
+                        Text("Model tháng này").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.tertiary)
+                        Spacer()
+                        Text(String(localized: "\(reqTotal) request")).font(.system(size: 12)).foregroundStyle(.tertiary)
                     }
                 }
-                let spent = g.models.filter(\.priced).reduce(0) { $0 + $1.cost }
-                // Only models with traffic: rows of "0 req, chưa có giá" said nothing.
-                let used = g.models.filter { $0.requests > 0 || $0.cost > 0 }
-                if !used.isEmpty { Divider().padding(.vertical, 2) }
-                ForEach(used.prefix(3)) { m in
-                    ShareRow(name: m.id.replacingOccurrences(of: "gemini-", with: ""),
-                             pct: spent > 0 && m.priced ? Int((100 * m.cost / spent).rounded()) : 0, color: .geminiBlue,
-                             detail: String(localized: "\(m.requests) req, \(tokens(m.input)) vào, \(tokens(m.output)) ra, \(m.priced ? money(m.cost) : String(localized: "chưa có giá"))"))
+                FlexRows(minRows: 2) {
+                    ForEach(used.prefix(6)) { m in
+                        ShareRow(name: shortModel(m.id), pct: Int((100 * Double(m.requests) / Double(reqTotal)).rounded()), color: .geminiBlue)
+                            .help(String(localized: "\(m.requests) req, \(tokens(m.input)) vào, \(tokens(m.output)) ra, \(m.priced ? money(m.cost) : String(localized: "chưa có giá"))"))
+                    }
                 }
+                .clipped()
             }
         }
     }
 
-    // 30 days as a Monday-first calendar.
-    private var geminiDaily: some View {
-        let data = store.gemini.daily
-        let total = data.reduce(0) { $0 + $1.cost }
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = .current
+    /// AI Studio writes the top-up date as "Nov 12"; shown as "12/11" like every other date here.
+    private func topupDay(_ s: String) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "MMM d"
+        guard let d = f.date(from: s) else { return s }
+        let cal = Calendar(identifier: .gregorian)
+        return "\(cal.component(.day, from: d))/\(cal.component(.month, from: d))"
+    }
+
+    /// Each Antigravity account's share of its weekly limit used per day, the last 7 days, plus
+    /// a total row (the share of the accounts' combined limit). Antigravity reports only the
+    /// current percentage, so the fetch script records it and adds up the increases per day.
+    private func agyDaily(now: Date) -> some View {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = .current
-        let lead = data.first.flatMap { f.date(from: $0.day) }.map { (cal.component(.weekday, from: $0) + 5) % 7 } ?? 0
-        let today = data.last?.day
-        var cells: [HeatCell?] = Array(repeating: nil, count: lead)
-        for d in data {
-            cells.append(HeatCell(label: "\(Int(d.day.suffix(2)) ?? 0)", value: d.cost,
-                                  valueText: d.cost <= 0 ? nil : d.cost >= 1000 ? String(format: "%.1fk", d.cost / 1000)
-                                      : d.cost >= 10 || d.cost == d.cost.rounded() ? "\(Int(d.cost.rounded()))" : String(format: "%.2f", d.cost),
-                                  help: "\(dayLabel(d.day)): \(money(d.cost))", isNow: d.day == today))
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = .current
+        let days = (0..<7).reversed().compactMap { cal.date(byAdding: .day, value: -$0, to: now).map(f.string) }
+        let today = days.last
+        let accts = store.agyDaily
+        func cell(_ v: Double, _ name: String, _ d: String) -> HeatCell {
+            HeatCell(label: "", value: v, valueText: v < 0.05 ? nil : String(format: v >= 10 ? "%.0f%%" : "%.1f%%", v),
+                     help: "\(name), \(dayLabel(d)): " + String(format: "%.1f%%", v), isNow: d == today)
         }
-        while cells.count % 7 != 0 { cells.append(nil) }
-        // Each week's total in the label column.
-        let short: (Double) -> String = { $0 <= 0 ? "" : $0 >= 1000 ? String(format: "%.1fk", $0 / 1000) : "\(Int($0.rounded()))" }
-        let rows: [(String, [HeatCell?])] = stride(from: 0, to: cells.count, by: 7).map { i in
-            let week = Array(cells[i..<i + 7])
-            return (short(week.compactMap { $0?.value }.reduce(0, +)), week)
+        var rows: [(String, [HeatCell?])] = accts.map { a in (a.name, days.map { cell(a.days[$0] ?? 0, a.name, $0) }) }
+        if accts.count > 1 {
+            let total = String(localized: "Tổng")
+            rows.append((total, days.map { d in cell(accts.reduce(0) { $0 + ($1.days[d] ?? 0) } / Double(accts.count), total, d) }))
         }
-        return section("Gemini theo ngày", note: data.isEmpty ? nil : String(localized: "30 ngày, \(money(total))")) {
-            if store.config.providers.gemini && !data.isEmpty {
-                HeatGrid(rows: rows, header: [String(localized: "T2"), String(localized: "T3"), String(localized: "T4"), String(localized: "T5"),
-                                              String(localized: "T6"), String(localized: "T7"), String(localized: "calendar.sun", defaultValue: "CN", comment: "Sunday column of the spending calendar")],
-                         color: .geminiBlue)
-            }
+        return section("Antigravity theo ngày và account", note: String(localized: "% hạn mức tuần dùng mỗi ngày")) {
+            if rows.isEmpty { EmptyNote(text: "Đang ghi số liệu, lịch đầy dần theo từng ngày.") }
+            else { HeatGrid(rows: rows, header: days.map { dayLabel($0) }, color: .geminiBlue) }
         }
     }
 }
@@ -783,9 +790,6 @@ enum InsightRange: String, CaseIterable, Identifiable {
 
 private struct FitKey: Equatable { let avail: CGFloat; let natural: CGFloat }
 
-/// One column's heat chart: the blocks above it, the chart itself, its rows.
-struct HeatFit: Equatable { var top: CGFloat = 0, bottom: CGFloat = 0; var rows = 0 }
-private struct HeatInputs: Equatable { let fit: [Int: HeatFit]; let height: CGFloat; let strip: CGFloat }
 
 #Preview {
     ContentView()

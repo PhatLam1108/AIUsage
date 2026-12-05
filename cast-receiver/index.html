@@ -7,14 +7,16 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="receiver.css?v=16">
+<link rel="stylesheet" href="receiver.css?v=38">
 <!-- Cast Application Framework. On a non-Cast browser the page runs in demo mode and never starts the context. -->
 <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
 </head>
 <body>
+<div id="slides" class="slides">
+<div class="slide s-usage">
 <div id="stage" class="stage">
   <header class="top">
-    <img src="img/aiusage.png" alt="">
+    <img src="img/aiusage.png?v=3" alt="">
     <div>
       <div class="app-name">AI Usage</div>
       <div id="sync" class="sync"></div>
@@ -27,13 +29,32 @@
   </header>
   <main id="cols" class="cols"></main>
   <div id="waiting" class="waiting">
-    <img src="img/aiusage.png" alt="">
+    <img src="img/aiusage.png?v=3" alt="">
     <div class="w-title">AI Usage</div>
     <div id="waiting-text" class="w-text"></div>
   </div>
 </div>
+</div>
+<div class="slide s-board">
+<div id="board" class="board">
+  <header class="b-head">
+    <div id="b-time" class="b-clock">--:--</div>
+    <div class="b-date"><b id="b-day"></b><span id="b-sync"></span></div>
+    <div id="b-alerts" class="b-alerts"></div>
+  </header>
+  <main class="b-main">
+    <section class="b-panel b-web">
+      <div class="b-ph"><h2 id="b-web-title"></h2><span id="b-web-sum"></span></div>
+      <div id="b-sites" class="b-rows"></div>
+    </section>
+    <section id="b-vps" class="b-vps"></section>
+  </main>
+</div>
+</div>
+</div>
+<div id="dots" class="dots"><i data-i="0"></i><i data-i="1"></i></div>
 <!-- Hidden media element for the keep-alive video (receiver.js); never shown. -->
 <cast-media-player id="player"></cast-media-player>
-<script src="receiver.js?v=16"></script>
+<script src="receiver.js?v=34"></script>
 </body>
 </html>

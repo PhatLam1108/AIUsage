@@ -4,5 +4,10 @@
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 HELPER="$HOME/Library/Application Support/AIUsage/ClaudeUsageHelper.app/Contents/MacOS/ClaudeUsageHelper"
-[ -x "$HELPER" ] && "$HELPER" login
+# The trigger names what to sign in to: "console" (API credit) or anything else (claude.ai).
+case "$(cat "$HOME/Library/Caches/ai_usage_login.trigger" 2>/dev/null)" in
+  console*) MODE=login-console ;;
+  *) MODE=login ;;
+esac
+[ -x "$HELPER" ] && "$HELPER" "$MODE"
 bash "$DIR/fetch_one.sh" claude

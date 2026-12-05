@@ -59,10 +59,12 @@ func durationLabel(_ s: Int) -> String {
     s >= 3600 ? String(format: "%.1fh", Double(s) / 3600) : s >= 60 ? "\(s / 60)m" : "\(s)s"
 }
 
-func shortModel(_ m: String) -> String { m.hasPrefix("gpt-") ? String(m.dropFirst(4)) : m }
-
-func surfaceName(_ s: String) -> String {
-    ["work_desktop": "Codex app", "desktop_app": "ChatGPT app", "cli": "CLI", "exec": "codex exec", "vscode": "VS Code", "unknown": String(localized: "khác")][s] ?? s
+func shortModel(_ m: String) -> String {
+    if m.hasPrefix("gpt-") { return String(m.dropFirst(4)) }
+    // "gemini-3.8-flash-lite-tts" -> "3.8-lite-tts": every Gemini row is a flash model,
+    // and the full name does not fit the chart's label column (it stays in the tooltip).
+    if m.hasPrefix("gemini-") { return String(m.dropFirst(7)).replacingOccurrences(of: "flash-", with: "") }
+    return m
 }
 
 /// "14:00 hôm nay", "07:00 T5 29/10": when a window refills, in plain local time.
@@ -117,7 +119,7 @@ struct Panel<Content: View, Accessory: View>: View {
                     if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary) }
                     if let title { Text(title).font(.system(size: 13, weight: .semibold)) }
                     Spacer(minLength: 8)
-                    if let note { Text(note).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1) }
+                    if let note { Text(note).font(.system(size: 12.5)).foregroundStyle(.tertiary).lineLimit(1) }
                     accessory()
                 }
             }
@@ -209,29 +211,49 @@ struct RingGauge: View {
 
 /// One quota: big % used, bar with the even-pace tick, countdown, and two plain
 /// readings: whether usage runs ahead of an even pace, and the rate that still lasts.
+/// A button that takes a tile's number and bar (sign in again when the number is stale).
+struct TileAction {
+    let title: String
+    let busy: Bool
+    let run: () -> Void
+}
+
 struct QuotaTile: View {
     let bar: BarItem
     let color: Color
     let now: Date
     var footer: [String]? = nil    // replaces the pace readings (API credit)
+    var action: TileAction? = nil
 
     var body: some View {
         let read = quotaRead(bar, now: now)
         let pace = bar.reported ? paceFraction(reset: bar.resetDate, window: bar.window, now: now) : nil
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(bar.label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                Text(bar.label).font(.system(size: 14.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 4)
-                Text(cornerText).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1)
+                Text(cornerText).font(.system(size: 13.5).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
             }
-            Text(bar.valueText ?? (bar.reported ? "\(bar.value)%" : "–"))
-                .font(.system(size: 25, weight: .semibold).monospacedDigit())
-                .foregroundStyle(bar.valueText == nil ? usagePercentColor(bar.value) : .primary)
-                .lineLimit(1).minimumScaleFactor(0.6)
-            UsageBar(value: max(0, bar.value), color: bar.color ?? color, gradient: bar.gradient, height: 5, pace: pace)
-                .padding(.vertical, 2)
+            if let action {
+                Button(action: action.run) {
+                    Label(action.busy ? String(localized: "Đang chờ đăng nhập") : action.title,
+                          systemImage: "person.crop.circle.badge.checkmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent).tint(color).disabled(action.busy)
+                .frame(height: 41)     // the 25pt number + bar it replaces
+            } else {
+                Text(bar.valueText ?? (bar.reported ? "\(bar.value)%" : "–"))
+                    .font(.system(size: 25, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(bar.valueText == nil ? usagePercentColor(bar.value) : .primary)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                UsageBar(value: max(0, bar.value), color: bar.color ?? color, gradient: bar.gradient, height: 5, pace: pace)
+                    .padding(.vertical, 2)
+            }
             VStack(alignment: .leading, spacing: 2) { lines(read) }
-                .font(.system(size: 10.5))
+                .font(.system(size: 12))
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .padding(11)
@@ -289,15 +311,28 @@ struct AccountTile: View {
     let names: [String]        // short quota names, by position ("5 giờ", "Tuần")
     let color: Color
     let now: Date
+    var showsPace = true       // false: the compact form (several accounts in one column)
+    var extras: [BarItem] = [] // side quotas, one small line under the main ones
+    var flag: String? = nil    // a short red tag beside the plan ("Chạm giới hạn")
+    var hint: String? = nil    // tooltip of the title (models of the account)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
-                Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                 PlanBadge(tier: plan, color: color, fontSize: 8.5)
+                if let flag {
+                    Text(flag).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.red)
+                        .padding(.horizontal, 5).padding(.vertical, 1.5)
+                        .background(Capsule().fill(Color.red.opacity(0.13)))
+                }
                 Spacer(minLength: 4)
-                if let note { Text(note).font(.system(size: 10.5)).foregroundStyle(.orange).lineLimit(1) }
+                if let note { Text(note).font(.system(size: 12)).foregroundStyle(.orange).lineLimit(1) }
+                // Side quotas ride on the title line: a line of their own per account made the
+                // column so tall that the whole board was scaled down.
+                else { ForEach(extras) { extra($0) } }
             }
+            .help(hint ?? title)
             HStack(alignment: .top, spacing: 18) { quotas }
         }
         .padding(11)
@@ -309,22 +344,48 @@ struct AccountTile: View {
             ForEach(names.indices, id: \.self) { i in
                 let bar = note == nil && i < bars.count ? bars[i] : nil
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(names[i]).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(names[i]).font(.system(size: 14.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                        // Compact form: the number sits on the label's line, which saves a
+                        // line per account and keeps the whole board from being scaled down.
+                        if !showsPace { number(bar, size: 21) }
                         Spacer(minLength: 2)
-                        if let bar { Text(corner(bar)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1) }
+                        if let bar { Text(corner(bar)).font(.system(size: 13.5).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1) }
                     }
-                    Text(bar.map { $0.reported ? "\($0.value)%" : "–" } ?? "–")
-                        .font(.system(size: 25, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(bar.map { usagePercentColor($0.value) } ?? Color.secondary).lineLimit(1)
+                    if showsPace { number(bar, size: 25) }
                     UsageBar(value: max(0, bar?.value ?? 0), color: bar?.color ?? color, gradient: bar?.gradient ?? false, height: 5,
                              pace: bar.flatMap { $0.reported ? paceFraction(reset: $0.resetDate, window: $0.window, now: now) : nil })
                         .padding(.vertical, 2)
-                    paceLine(bar)
+                        .opacity(bar.map { !$0.reported && $0.valueText != nil } == true ? 0 : 1)
+                    if showsPace { paceLine(bar) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .help(bar.map { help($0) } ?? title)
             }
+    }
+
+    @ViewBuilder private func number(_ bar: BarItem?, size: CGFloat) -> some View {
+        if let bar, !bar.reported, let text = bar.valueText {
+            // No such limit on this account (an extra ChatGPT account without the 5-hour window).
+            Text(text).font(.system(size: 14.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+        } else {
+            Text(bar.map { $0.reported ? "\($0.value)%" : "–" } ?? "–")
+                .font(.system(size: size, weight: .semibold).monospacedDigit())
+                .foregroundStyle(bar.map { usagePercentColor($0.value) } ?? Color.secondary).lineLimit(1)
+        }
+    }
+
+    /// A side quota, small, on the title line: its name and percentage.
+    private func extra(_ bar: BarItem) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(bar.label).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text("\(bar.value)%").font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .foregroundStyle(bar.value > 0 ? usagePercentColor(bar.value) : Color.secondary)
+        }
+        .lineLimit(1).fixedSize()
+        .padding(.leading, 6)
+        .help(String(localized: "\(bar.label): hạn mức tuần riêng, đã dùng \(bar.value)%.")
+              + (corner(bar).isEmpty ? "" : " " + String(localized: "Reset sau \(corner(bar)).")))
     }
 
     private func corner(_ bar: BarItem) -> String {
@@ -342,9 +403,9 @@ struct AccountTile: View {
                 if let rate { Text("· " + String(localized: "còn \(rate)")).foregroundStyle(.tertiary) }
             }
             .foregroundStyle(d > 5 ? Color.orange : Color.secondary)
-            .font(.system(size: 10.5)).lineLimit(1).minimumScaleFactor(0.8)
+            .font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
         } else {
-            Text(" ").font(.system(size: 10.5))
+            Text(" ").font(.system(size: 12))
         }
     }
 
@@ -369,7 +430,7 @@ struct Metric: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value).font(.system(size: size, weight: .semibold).monospacedDigit()).foregroundStyle(tint)
                 .lineLimit(1).minimumScaleFactor(0.6)
-            Text(label).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+            Text(label).font(.system(size: 12.5)).foregroundStyle(.secondary).lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -393,7 +454,7 @@ struct ShareRow: View {
                 Text("\(pct)%").font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .frame(width: ShareRow.valueWidth, alignment: .trailing)
             }
-            if let detail { Text(detail).font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1) }
+            if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1) }
         }
     }
 }
@@ -455,12 +516,6 @@ extension EnvironmentValues {
     @Entry var heatWidth: CGFloat = 0     // inner width of a column section; 0 = unknown
 }
 
-/// Rows of the heat chart below, read by the dashboard to size them.
-struct HeatRowsKey: PreferenceKey {
-    static let defaultValue = 0
-    static func reduce(value: inout Int, nextValue: () -> Int) { value += nextValue() }
-}
-
 struct HeatGrid: View {
     let rows: [(String, [HeatCell?])]
     let header: [String]?
@@ -472,6 +527,10 @@ struct HeatGrid: View {
     /// with fewer cells (the 6 hours of the Claude chart) gives the rest to its label.
     static let slots = 7, labelWidth: CGFloat = 60
 
+    /// A cell's width in a chart of this inner width; the dashboard makes rows this tall (square cells).
+    static func cellWidth(in width: CGFloat) -> CGFloat {
+        min(maxRow, max(minRow, (width - labelWidth - CGFloat(slots) * rowGap) / CGFloat(slots)))
+    }
     private var cellWidth: CGFloat? {
         width > 0 ? (width - Self.labelWidth - CGFloat(Self.slots) * Self.rowGap) / CGFloat(Self.slots) : nil
     }
@@ -487,15 +546,15 @@ struct HeatGrid: View {
                 HStack(spacing: Self.rowGap) {
                     Color.clear.frame(width: labelWidth(cells: header.count), height: 1)
                     ForEach(Array(header.enumerated()), id: \.offset) { _, h in
-                        Text(h).font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary)
+                        Text(h).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.tertiary)
                             .frame(width: cellWidth).frame(maxWidth: cellWidth == nil ? .infinity : nil)
                     }
                 }
             }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: Self.rowGap) {
-                    Text(row.0).font(.system(size: 10)).foregroundStyle(.tertiary).monospacedDigit()
-                        .frame(width: labelWidth(cells: row.1.count), alignment: .leading).lineLimit(1)
+                    Text(row.0).font(.system(size: 11.5)).foregroundStyle(.tertiary).monospacedDigit()
+                        .frame(width: labelWidth(cells: row.1.count), alignment: .leading).lineLimit(1).truncationMode(.middle)
                     ForEach(Array(row.1.enumerated()), id: \.offset) { _, c in
                         cell(c, top: top).frame(width: cellWidth).frame(maxWidth: cellWidth == nil ? .infinity : nil)
                     }
@@ -504,15 +563,14 @@ struct HeatGrid: View {
             }
             HStack(spacing: 3) {
                 Spacer()
-                Text("ít").font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                Text("ít").font(.system(size: 11)).foregroundStyle(.tertiary)
                 ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { t in
                     RoundedRectangle(cornerRadius: 2.5).fill(fill(t)).frame(width: 11, height: 8)
                 }
-                Text("nhiều").font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                Text("nhiều").font(.system(size: 11)).foregroundStyle(.tertiary)
             }
             .padding(.top, 2)
         }
-        .preference(key: HeatRowsKey.self, value: rows.count)
     }
 
     private func fill(_ t: Double) -> Color { t > 0 ? color.opacity(0.14 + 0.76 * t) : Color.tileBG }
@@ -527,10 +585,10 @@ struct HeatGrid: View {
                     RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.65), lineWidth: 1.2)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(c.label).font(.system(size: 9.5)).foregroundStyle(strong ? Color.white.opacity(0.8) : Color.secondary)
+                    Text(c.label).font(.system(size: 11)).foregroundStyle(strong ? Color.white.opacity(0.8) : Color.secondary)
                     Spacer(minLength: 0)
                     if let v = c.valueText {
-                        Text(v).font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        Text(v).font(.system(size: 12.5, weight: .semibold).monospacedDigit())
                             .foregroundStyle(strong ? Color.white : Color.primary)
                             .lineLimit(1).minimumScaleFactor(0.6)
                             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -570,11 +628,145 @@ struct StackedBar: View {
                     HStack(spacing: 5) {
                         RoundedRectangle(cornerRadius: 2).fill(p.color).frame(width: 8, height: 8)
                         Text("\(p.name) \(Int((100.0 * Double(p.n) / Double(total)).rounded()))%")
-                            .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                            .font(.system(size: 12.5)).foregroundStyle(.secondary).monospacedDigit()
                     }
                     .help("\(p.name): \(tokens(p.n)) token")
                 }
             }
+        }
+    }
+}
+
+
+// MARK: - Layouts that share a column's height
+
+/// Vertical stack that hands spare height to the gaps between its children, evenly, so a
+/// shorter column spreads its blocks out instead of leaving one hole at the bottom.
+/// Empty children take no gap.
+struct SpreadStack: Layout {
+    var spacing: CGFloat = 10
+    var maxExtra: CGFloat = 28     // per gap; beyond that the rest stays at the bottom
+
+    private func heights(_ subviews: Subviews, width: CGFloat?) -> [CGFloat] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+    }
+    private func shown(_ hs: [CGFloat]) -> [Int] { hs.indices.filter { hs[$0] > 0.5 } }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let hs = heights(subviews, width: proposal.width)
+        let idx = shown(hs)
+        let gaps = CGFloat(max(0, idx.count - 1))
+        let natural = idx.reduce(0) { $0 + hs[$1] } + gaps * spacing
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let most = natural + gaps * maxExtra       // lets a parent see this as the stretchy child
+        switch proposal.height {
+        case nil: return CGSize(width: width, height: natural)
+        case .some(let h) where !h.isFinite: return CGSize(width: width, height: most)
+        case .some(let h): return CGSize(width: width, height: min(most, max(natural, h)))
+        }
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let hs = heights(subviews, width: bounds.width)
+        let idx = shown(hs)
+        let gaps = CGFloat(max(0, idx.count - 1))
+        let natural = idx.reduce(0) { $0 + hs[$1] } + gaps * spacing
+        let extra = gaps > 0 ? min(maxExtra, max(0, bounds.height - natural) / gaps) : 0
+        var y = bounds.minY
+        for i in idx {
+            subviews[i].place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: hs[i]))
+            y += hs[i] + spacing + extra
+        }
+    }
+}
+
+/// A list of rows that shows as many as fit the height it is given (at least `minRows`) and
+/// spreads what is left of that height between them. Rows that do not fit are not drawn.
+struct FlexRows: Layout {
+    var minRows: Int
+    var spacing: CGFloat = 10
+    var maxExtra: CGFloat = 8
+
+    private func heights(_ subviews: Subviews, width: CGFloat?) -> [CGFloat] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+    }
+    private func natural(_ hs: [CGFloat], _ k: Int) -> CGFloat {
+        k <= 0 ? 0 : hs.prefix(k).reduce(0, +) + CGFloat(k - 1) * spacing
+    }
+    /// The most rows (never fewer than minRows) whose natural height fits in `h`.
+    private func count(_ hs: [CGFloat], fitting h: CGFloat) -> Int {
+        var k = min(minRows, hs.count)
+        while k < hs.count, natural(hs, k + 1) <= h { k += 1 }
+        return k
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let hs = heights(subviews, width: proposal.width)
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let least = natural(hs, min(minRows, hs.count))
+        let all = natural(hs, hs.count)
+        switch proposal.height {
+        case nil: return CGSize(width: width, height: least)
+        case .some(let h) where !h.isFinite: return CGSize(width: width, height: all)
+        case .some(let h):
+            let k = count(hs, fitting: h)
+            let own = natural(hs, k) + CGFloat(max(0, k - 1)) * maxExtra
+            return CGSize(width: width, height: max(least, min(h, own)))
+        }
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let hs = heights(subviews, width: bounds.width)
+        let k = count(hs, fitting: bounds.height)
+        let extra = k > 1 ? min(maxExtra, max(0, bounds.height - natural(hs, k)) / CGFloat(k - 1)) : 0
+        var y = bounds.minY
+        for (i, sub) in subviews.enumerated() {
+            if i < k {
+                sub.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: hs[i]))
+                y += hs[i] + spacing + extra
+            } else {
+                sub.place(at: CGPoint(x: bounds.minX, y: bounds.maxY + 4000), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: hs[i]))
+            }
+        }
+    }
+}
+
+/// The dashboard's three columns and three tiers, nine cells in row-major order. A tier is as
+/// tall as its tallest cell, so the hairlines between tiers run straight across all columns.
+/// Any height the window has beyond that goes to the middle tier.
+struct TierGrid: Layout {
+    var gap: CGFloat
+
+    private func colWidth(_ w: CGFloat) -> CGFloat { (w - 2 * gap) / 3 }
+    private func rowHeights(_ subviews: Subviews, col: CGFloat) -> [CGFloat] {
+        (0..<3).map { r in
+            (0..<3).map { c in subviews[r * 3 + c].sizeThatFits(ProposedViewSize(width: col, height: nil)).height }.max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 9 else { return .zero }
+        let w = proposal.width ?? 900
+        let natural = rowHeights(subviews, col: colWidth(w)).reduce(0, +)
+        let h = proposal.height.flatMap { $0.isFinite ? max($0, natural) : nil } ?? natural
+        return CGSize(width: w, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 9 else { return }
+        let col = colWidth(bounds.width)
+        var hs = rowHeights(subviews, col: col)
+        hs[1] += max(0, bounds.height - hs.reduce(0, +))
+        var y = bounds.minY
+        for r in 0..<3 {
+            for c in 0..<3 {
+                subviews[r * 3 + c].place(at: CGPoint(x: bounds.minX + CGFloat(c) * (col + gap), y: y), anchor: .topLeading,
+                                          proposal: ProposedViewSize(width: col, height: hs[r]))
+            }
+            y += hs[r]
         }
     }
 }

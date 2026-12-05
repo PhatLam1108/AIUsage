@@ -90,7 +90,7 @@ Cần Xcode 26 trở lên. Mở `AIUsage.xcodeproj`, chọn team ký của bạn
 
 ```
 AIUsage/          app SwiftUI: bảng điều khiển, cửa sổ Tài khoản, phần cài chạy nền
-AIUsageWidget/    widget cỡ lớn và App Intent làm mới, đăng nhập
+cast-receiver/    trang hiển thị trên Nest Hub và màn hình Google Cast
 ClaudeHelper/     mã nguồn helper WKWebView
 runtime/          script lấy số liệu (bash, Python), đóng gói vào app khi build
 scripts/          build phase và script tạo DMG

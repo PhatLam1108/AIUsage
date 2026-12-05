@@ -445,7 +445,18 @@ enum CastSnapshot {
     static func message(_ s: DashboardStore, now: Date) -> [String: Any] {
         var snap = build(s, now: now)
         snap["sent"] = Int64((latestFetch(s) ?? now).timeIntervalSince1970 * 1000)
+        if let servers = servers() { snap["servers"] = servers }
         return snap
+    }
+
+    /// Websites and servers written by runtime/servers.py, passed through as they are; the display
+    /// shows them on a second screen. Nil when that check is not set up.
+    static func servers() -> Any? {
+        let path = NSHomeDirectory() + "/.ai_usage_servers.json"
+        guard let data = FileManager.default.contents(atPath: path),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              obj["sites"] is [Any] || obj["servers"] is [Any] else { return nil }
+        return obj
     }
 
     static func latestFetch(_ s: DashboardStore) -> Date? {
@@ -511,9 +522,33 @@ enum CastSnapshot {
                                                ["value": "\(d.subagentHeavy)%", "label": "subagent"]]]
                 }
             } else {
+                // Several ChatGPT accounts: one box each (name, 5 hours, week) with its resets as a
+                // tag; the receiver adds the spend box under them while there are fewer than three.
+                let all = ([p] + s.chatgptMore).filter { $0.enabled }
+                if all.count > 1 {
+                    card["login"] = false
+                    card["accounts"] = all.map { a -> [String: Any] in
+                        let resets = a.id == p.id ? s.codexHist.resets.available : (s.chatgptMoreResets[a.id]?.available ?? 0)
+                        var d: [String: Any] = ["name": accountName(a), "login": a.needsLogin, "empty": !a.hasData,
+                                                "bars": a.bars.map { bar($0, short: true) }]
+                        if resets > 0 { d["tag"] = String(localized: "\(resets) lượt reset") }
+                        return d
+                    }
+                }
                 let r = s.codexHist.resets
                 if r.available > 0 {
                     card["resetCells"] = [["label": String(localized: "Còn lại"), "count": r.available, "expires": ms(r.next?.expires)]]
+                }
+                // The third box: this week's plan usage priced at the credit rate, and the model that
+                // took most of it (in place of the pace forecast, which repeated the limit cells).
+                if let w = s.codexHist.weekSpend(now: now) {
+                    var cells: [[String: Any]] = [["value": usd(w.usd), "fraction": NSNull(),
+                                                   "line": String(localized: "tuần này, \(Int(w.pct.rounded()))% hạn mức")]]
+                    if let top = w.models.first {
+                        cells.append(["value": usd(top.usd), "fraction": w.usd > 0 ? min(1, top.usd / w.usd) : 0,
+                                      "line": top.name.replacingOccurrences(of: "gpt-", with: "")])
+                    }
+                    card["recent"] = ["label": String(localized: "Credit ước tính đã dùng"), "cells": cells]
                 }
                 let c = s.insights.codexDay
                 if s.config.providers.codex, c.turns > 0 {

@@ -14,6 +14,9 @@ enum AppPaths {
     static var bin: String { support + "/bin" }
     static var fetchOne: String { bin + "/fetch_one.sh" }
     static var agyAccount: String { bin + "/agy_account.sh" }
+    /// The main Antigravity account's own HOME (see agy_account.sh); used once it exists.
+    static var agyMainHome: String { support + "/agy/main" }
+    static var agyMainIsolated: Bool { FileManager.default.fileExists(atPath: agyMainHome + "/Library/Keychains") }
     static var helperApp: String { support + "/ClaudeUsageHelper.app" }
     static var helper: String { helperApp + "/Contents/MacOS/ClaudeUsageHelper" }
     static var config: String { support + "/config.json" }
@@ -87,6 +90,22 @@ struct AgyAccount: Codable, Equatable, Identifiable {
     var cacheKey: String { "agy_" + id }
 }
 
+/// An extra ChatGPT (Codex) account. The codex CLI keeps one sign-in per CODEX_HOME, so each
+/// extra account signs in with its own folder under Application Support/AIUsage/codex/<id>.
+/// Its numbers land in the cache under "codex_<id>".
+struct CodexAccount: Codable, Equatable, Identifiable {
+    var id = "c" + UUID().uuidString.prefix(8).lowercased()
+    var name = ""        // label on the dashboard; empty = the account's email
+    init() {}
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+    }
+    var cacheKey: String { "codex_" + id }
+    var home: String { AppPaths.support + "/codex/" + id }
+}
+
 /// `config.json`, shared with the fetch scripts (they read it with Python, so keys stay snake_case).
 struct AppConfig: Codable, Equatable {
     struct Providers: Codable, Equatable {
@@ -118,13 +137,15 @@ struct AppConfig: Codable, Equatable {
     var providers = Providers()
     var gemini = Gemini()
     var remoteHosts: [RemoteHost] = []
-    /// Antigravity accounts besides the one agy is signed in to (at most 2, for 3 in all).
+    /// Antigravity accounts besides the one agy is signed in to (at most 3, for 4 in all).
     var agyAccounts: [AgyAccount] = []
+    /// ChatGPT accounts besides the one in ~/.codex.
+    var codexAccounts: [CodexAccount] = []
     var appPath: String? = nil
     /// Set once the user has been through the Accounts window, so first launch opens it by itself.
     var onboarded = false
 
-    enum CodingKeys: String, CodingKey { case providers, gemini, remoteHosts = "remote_hosts", agyAccounts = "agy_accounts", appPath = "app_path", onboarded }
+    enum CodingKeys: String, CodingKey { case providers, gemini, remoteHosts = "remote_hosts", agyAccounts = "agy_accounts", codexAccounts = "codex_accounts", appPath = "app_path", onboarded }
 
     init() {}
     init(from d: Decoder) throws {
@@ -133,6 +154,7 @@ struct AppConfig: Codable, Equatable {
         gemini = try c.decodeIfPresent(Gemini.self, forKey: .gemini) ?? Gemini()
         remoteHosts = try c.decodeIfPresent([RemoteHost].self, forKey: .remoteHosts) ?? []
         agyAccounts = try c.decodeIfPresent([AgyAccount].self, forKey: .agyAccounts) ?? []
+        codexAccounts = try c.decodeIfPresent([CodexAccount].self, forKey: .codexAccounts) ?? []
         appPath = try c.decodeIfPresent(String.self, forKey: .appPath)
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
     }
@@ -177,7 +199,7 @@ struct AppConfig: Codable, Equatable {
 /// launch but only does work when the app's version or location changed.
 enum RuntimeInstaller {
     static let labelPrefix = "com.stevenlam.ai-usage-"
-    private static let scripts = ["fetch_one.sh", "fetch_usage.sh", "login.sh", "remote_insights.py", "agy_account.sh"]
+    private static let scripts = ["fetch_one.sh", "fetch_usage.sh", "login.sh", "remote_insights.py", "agy_account.sh", "servers.py"]
 
     static var stamp: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
@@ -416,8 +438,8 @@ enum LimitReset {
     /// Spends one Codex limit-reset credit (weekly + 5-hour), the same call the Codex app
     /// makes. `requestID` makes a retried press count once. Returns the server's outcome
     /// ("reset", "already_redeemed") or throws with a readable message.
-    static func consumeCodex(creditID: String) async throws -> String {
-        let authPath = AppPaths.home + "/.codex/auth.json"
+    /// `authPath`: the account's auth.json (default: the main ~/.codex sign-in).
+    static func consumeCodex(creditID: String, authPath: String = AppPaths.home + "/.codex/auth.json") async throws -> String {
         guard let data = FileManager.default.contents(atPath: authPath),
               let auth = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tokens = auth["tokens"] as? [String: Any], let token = tokens["access_token"] as? String
@@ -443,5 +465,89 @@ enum LimitReset {
         let message: String
         init(_ m: String) { message = m }
         var errorDescription: String? { message }
+    }
+}
+
+// MARK: - agy sign-in watcher
+
+/// Notices when an Antigravity account's sign-in changes (signing in from the Accounts window, or,
+/// before the main account has its own sign-in, any agy on this Mac) and reads that account at
+/// once, so the dashboard, panel and Accounts window follow within seconds, not at the next
+/// 5-minute refresh, and without waiting for agy to be closed.
+final class AgySignInWatcher {
+    static let shared = AgySignInWatcher()
+    private var timer: Timer?
+
+    /// One watched account: its agy log, its cache section and the fetch_one.sh argument that reads it.
+    private final class Slot {
+        let key: String, fetch: String
+        var lastStamp = ""
+        /// The account the log says agy is signed in to, while the cache still shows something else.
+        var want: String?
+        var tries = 0
+        var lastTry = Date.distantPast
+        init(key: String, fetch: String) { self.key = key; self.fetch = fetch }
+    }
+    private var slots: [String: Slot] = [:]
+    private var busy = false
+    private let cache = (NSHomeDirectory() as NSString).appendingPathComponent(".ai_usage_cache.json")
+
+    func start() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.check() }
+    }
+
+    /// The main account (its own HOME once signed in there, else the shared one) and every extra account.
+    private func watched() -> [(key: String, home: String, fetch: String)] {
+        var list = [("agy", AppPaths.agyMainIsolated ? AppPaths.agyMainHome : NSHomeDirectory(), "agymain")]
+        for a in AppConfig.load().agyAccounts {
+            list.append((a.cacheKey, AppPaths.support + "/agy/" + a.id, "agyextra"))
+        }
+        return list
+    }
+
+    private func check() {
+        let data = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: cache)))) as? [String: Any] ?? [:]
+        for w in watched() {
+            let slot = slots[w.key] ?? Slot(key: w.key, fetch: w.fetch)
+            slots[w.key] = slot
+            // cli.log points at the newest run's log; only look inside when it or its size changed.
+            let log = (w.home as NSString).appendingPathComponent(".gemini/antigravity-cli/cli.log")
+            guard let path = try? FileManager.default.destinationOfSymbolicLink(atPath: log) else { continue }
+            let full = path.hasPrefix("/") ? path : ((log as NSString).deletingLastPathComponent as NSString).appendingPathComponent(path)
+            let size = (try? FileManager.default.attributesOfItem(atPath: full)[.size] as? Int) ?? -1
+            let stamp = "\(full):\(size)"
+            if stamp != slot.lastStamp {
+                slot.lastStamp = stamp
+                if let email = Self.signedIn(full)?.lowercased(), !email.isEmpty, email != slot.want { slot.want = email; slot.tries = 0 }
+            }
+            guard let target = slot.want else { continue }
+            let section = data[w.key] as? [String: Any] ?? [:]
+            let cached = (section["email"] as? String ?? "").lowercased()
+            if cached == target && section["needs_login"] as? Bool != true { slot.want = nil; continue }
+            // A read right after signing in can come back empty (the sign-in is still settling), so
+            // try again every 15 seconds until the cache shows the account, at most 8 times.
+            guard !busy, slot.tries < 8, slot.tries == 0 || Date().timeIntervalSince(slot.lastTry) > 15 else { continue }
+            slot.tries += 1
+            slot.lastTry = Date()
+            busy = true
+            DispatchQueue.global(qos: .utility).async {
+                _ = Shell.run("/bin/bash", [AppPaths.fetchOne, w.fetch], timeout: 240)
+                DispatchQueue.main.async { self.busy = false }
+            }
+            return
+        }
+    }
+
+    /// The last account the log says agy signed in to.
+    private static func signedIn(_ path: String) -> String? {
+        guard let h = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? h.close() }
+        let end = (try? h.seekToEnd()) ?? 0
+        try? h.seek(toOffset: end > 262_144 ? end - 262_144 : 0)
+        guard let data = try? h.readToEnd(), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1),
+              let re = try? NSRegularExpression(pattern: #"authenticated successfully as (\S+@\S+)"#) else { return nil }
+        let ns = text as NSString
+        return re.matches(in: text, range: NSRange(location: 0, length: ns.length)).last.map { ns.substring(with: $0.range(at: 1)) }
     }
 }

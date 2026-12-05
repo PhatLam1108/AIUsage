@@ -90,7 +90,7 @@ Xcode 26 or later. Open `AIUsage.xcodeproj`, choose your signing team, and build
 
 ```
 AIUsage/          SwiftUI app: dashboard, Accounts window, runtime installer
-AIUsageWidget/    large widget and refresh / sign-in App Intents
+cast-receiver/    the page shown on a Nest Hub or Google Cast display
 ClaudeHelper/     source of the WKWebView helper
 runtime/          fetch scripts (bash, Python), bundled into the app at build time
 scripts/          build phase and DMG packaging script

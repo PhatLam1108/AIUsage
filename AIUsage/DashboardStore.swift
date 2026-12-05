@@ -3,7 +3,6 @@
 // Views only read from here; the fetch scripts are the only writers of the cache.
 
 import SwiftUI
-import WidgetKit
 import AppKit
 
 // MARK: - Pages
@@ -48,6 +47,9 @@ struct ProviderData: Identifiable {
     var hasData = false            // false until the first successful fetch of this source
     var enabled = true             // switched on in the Accounts window
     var account = ""               // Antigravity: which Google account (label or email)
+    var extras: [BarItem] = []     // side quotas of the same account (Antigravity: Claude/GPT, Argon)
+    var limitReached = false       // the service says a limit is hit right now
+    var models: [String] = []      // models the account can use, as the service lists them
 
     /// The quota closest to its limit (what the sidebar ring shows).
     var worst: BarItem? { bars.filter { $0.reported && $0.window > 0 }.max { $0.value < $1.value } }
@@ -126,6 +128,32 @@ struct CodexResets {
 struct CodexHistory {
     var resets = CodexResets()
     var periods: [CodexPeriod] = []
+    /// Credits each UTC day's Codex work came to ("yyyy-MM-dd" -> credits).
+    var creditsDaily: [String: Double] = [:]
+    /// What a credit sells for: packs of 1,000 for $40.
+    static let usdPerCredit = 0.04
+
+    /// The current week's plan usage in dollars at the credit price, split by model in proportion
+    /// to each model's share of the weekly limit. The first day counts only from the week's start.
+    func weekSpend(now: Date) -> (usd: Double, pct: Double, models: [(name: String, usd: Double, pct: Double)])? {
+        guard !creditsDaily.isEmpty,
+              let w = periods.filter({ $0.weekly && $0.start <= now && $0.end > now }).max(by: { $0.start < $1.start }) else { return nil }
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let fmt = DateFormatter(); fmt.calendar = cal; fmt.timeZone = cal.timeZone; fmt.dateFormat = "yyyy-MM-dd"
+        let firstDay = cal.startOfDay(for: w.start)
+        var credits = 0.0
+        for (day, c) in creditsDaily {
+            guard let d = fmt.date(from: day), d >= firstDay, d <= now else { continue }
+            if d == firstDay { credits += c * max(0, 1 - w.start.timeIntervalSince(firstDay) / 86400) } else { credits += c }
+        }
+        let usd = credits * Self.usdPerCredit
+        guard usd > 0 else { return nil }
+        let total = max(w.pct, w.models.reduce(0) { $0 + $1.1 }, 0.0001)
+        var models = w.models.filter { $0.1 > 0 }.map { (name: $0.0, usd: usd * $0.1 / total, pct: $0.1) }
+        let rest = total - w.models.reduce(0) { $0 + $1.1 }
+        if rest >= 0.5 { models.append((name: String(localized: "khác"), usd: usd * rest / total, pct: rest)) }
+        return (usd, w.pct, models)
+    }
     var daily: [(day: String, models: [String: Double])] = []
     var fetchedAt: Date? = nil
 }
@@ -169,7 +197,7 @@ struct Attention: Identifiable {
         case critical, warning, info
         static func < (a: Level, b: Level) -> Bool { a.rawValue < b.rawValue }
     }
-    enum Action { case refresh(String, String), refreshMany([String]), loginClaude, loginGoogle, codexReset, claudeReset, accounts, open(Page) }
+    enum Action { case refresh(String, String), refreshMany([String]), loginClaude, loginConsole, loginGoogle, codexReset, claudeReset, accounts, open(Page) }
     let id: String
     let level: Level
     let icon: String
@@ -192,6 +220,8 @@ final class DashboardStore {
     var agy = ProviderData(id: "antigravity", name: "Antigravity", plan: "AI PRO", logo: "gemini", color: .geminiBlue)
     /// Extra Antigravity accounts (Accounts window), in their configured order.
     var agyMore: [ProviderData] = []
+    /// Per Antigravity account (main first): weekly-limit points used per local day ("yyyy-MM-dd").
+    var agyDaily: [(name: String, days: [String: Double])] = []
     var claudeAPI: ClaudeAPI? = nil
     var claudeCloud: ClaudeCloud? = nil
     var claudeResets = 0
@@ -207,7 +237,11 @@ final class DashboardStore {
     @ObservationIgnored private var cacheMtime: Date? = nil
     @ObservationIgnored private var timer: Timer? = nil
 
-    var subscriptions: [ProviderData] { [claude, chatgpt, agy] + agyMore }
+    /// ChatGPT accounts besides the one in ~/.codex (config codex_accounts).
+    var chatgptMore: [ProviderData] = []
+    /// Banked reset credits of each extra ChatGPT account, by its provider id ("chatgpt-<id>").
+    var chatgptMoreResets: [String: CodexResets] = [:]
+    var subscriptions: [ProviderData] { [claude, chatgpt] + chatgptMore + [agy] + agyMore }
     var anyLoading: Bool { !loading.isEmpty }
 
     // UI id -> fetch_one.sh argument
@@ -244,7 +278,9 @@ final class DashboardStore {
     }
 
     func refresh(_ ui: String) {
-        guard let arg = Self.fetchArg[ui] ?? Self.partialArg[ui] else { return }
+        // An extra account's card refreshes its whole service (the script reads every account).
+        let extra = ui.hasPrefix("chatgpt-") ? "codex" : ui.hasPrefix("antigravity-") ? "agyextra" : nil
+        guard let arg = Self.fetchArg[ui] ?? Self.partialArg[ui] ?? extra else { return }
         loading.insert(ui)
         fetch(ui, arg)
     }
@@ -255,7 +291,6 @@ final class DashboardStore {
             DispatchQueue.main.async {
                 self.load()
                 self.loading.remove(ui)
-                if self.loading.isEmpty { WidgetCenter.shared.reloadAllTimelines() }
             }
         }
     }
@@ -269,37 +304,45 @@ final class DashboardStore {
             DispatchQueue.main.async {
                 self.load()
                 self.loading.remove(spinner)
-                WidgetCenter.shared.reloadAllTimelines()
             }
         }
     }
 
     func loginClaude() { runHelper("login", thenFetch: "claude", spinner: "claude") }
+    func loginConsole() { runHelper("login-console", thenFetch: "claude", spinner: "console-login") }
     func loginGoogle() { runHelper("login-aistudio", thenFetch: "gemini", spinner: "gemini-login") }
     func openClaudeResets() { runHelper("open", thenFetch: "claude", spinner: "claude-reset") }
 
     /// Asks first (a credit is spent for good), then redeems the credit that expires soonest.
-    func useCodexReset() {
-        let r = codexHist.resets
+    /// Asks first (a credit is spent for good), then redeems the credit that expires soonest.
+    /// `account`: an extra ChatGPT account's provider id; nil = the main ~/.codex account.
+    func useCodexReset(account: String? = nil) {
+        let extra = account.flatMap { id in config.codexAccounts.first { "chatgpt-" + $0.id == id } }
+        let r = extra == nil ? codexHist.resets : (chatgptMoreResets[account ?? ""] ?? CodexResets())
         guard let id = r.next?.id else { return }
+        let who = extra.map { a in chatgptMore.first { $0.id == "chatgpt-" + a.id }?.account ?? "" } ?? chatgpt.account
         let alert = NSAlert()
         alert.messageText = String(localized: "Dùng 1 lượt reset Codex?")
-        alert.informativeText = String(localized: "Giới hạn tuần và 5 giờ của Codex sẽ được đặt lại ngay. Sau lần này còn \(max(0, r.available - 1)) lượt.")
+        alert.informativeText = (who.isEmpty ? "" : who + ". ")
+            + String(localized: "Giới hạn tuần và 5 giờ của Codex sẽ được đặt lại ngay. Sau lần này còn \(max(0, r.available - 1)) lượt.")
         alert.addButton(withTitle: String(localized: "Dùng lượt reset"))
         alert.addButton(withTitle: String(localized: "Huỷ"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        loading.insert("codex-reset")
+        let spinner = "codex-reset" + (account.map { "-" + $0 } ?? "")
+        loading.insert(spinner)
         Task {
             var msg: String
             do {
-                let code = try await LimitReset.consumeCodex(creditID: id)
+                let code: String
+                if let extra { code = try await LimitReset.consumeCodex(creditID: id, authPath: extra.home + "/auth.json") }
+                else { code = try await LimitReset.consumeCodex(creditID: id) }
                 msg = code == "already_redeemed" ? String(localized: "Lượt này đã được dùng trước đó.") : String(localized: "Đã reset giới hạn Codex.")
             } catch {
                 msg = String(localized: "Reset Codex thất bại: \(error.localizedDescription)")
             }
             await MainActor.run {
                 self.resetMessage = msg
-                self.loading.remove("codex-reset")
+                self.loading.remove(spinner)
                 self.refresh("chatgpt")
                 self.refresh("codexhist")
             }
@@ -399,7 +442,7 @@ final class DashboardStore {
                                      detail: String(localized: "\(money(gemini.today)), gấp \(String(format: "%.1f", gemini.today / gemini.perDay)) lần mức trung bình."), page: .gemini))
             }
         }
-        if let api = claudeAPI, config.providers.console, api.grant > 0, api.balance / api.grant < 0.15 {
+        if let api = claudeAPI, config.providers.console, !api.needsLogin, api.grant > 0, api.balance / api.grant < 0.15 {
             out.append(Attention(id: "api-low", level: .warning, icon: "creditcard", tint: .orange,
                                  title: String(localized: "API credit Anthropic còn $\(String(format: "%.2f", api.balance))"),
                                  detail: String(localized: "Credit được cấp lại khi gia hạn gói."), page: .claude))
@@ -474,25 +517,68 @@ final class DashboardStore {
         }
 
         // ChatGPT / Codex
+        func codex(_ cx: [String: Any], id: String, name: String, account: String) -> ProviderData {
+            // Some accounts have only the weekly limit: OpenAI sends no 5-hour window for them.
+            let session = cx["session"] as? Int ?? 0
+            let noFiveHour = session < 0 && (cx["weekly"] as? Int ?? -1) >= 0
+            return ProviderData(id: id, name: name, plan: cx["plan"] as? String ?? "PLUS", logo: "openai", color: .openai, bars: [
+                BarItem(String(localized: "5 giờ"), session, resetDate: parseISODate(cx["session_reset"] as? String), window: QuotaWindow.fiveHours,
+                        valueText: noFiveHour ? String(localized: "không giới hạn") : nil),
+                BarItem(String(localized: "Tuần"), cx["weekly"] as? Int ?? 0, resetDate: parseISODate(cx["weekly_reset"] as? String)),
+            ], needsLogin: cx["needs_login"] as? Bool ?? false, fetchedAt: parseISODate(cx["fetched_at"] as? String),
+               hasData: cx["session"] != nil, enabled: p.codex, account: account,
+               limitReached: cx["limit_reached"] as? Bool ?? false, models: cx["models"] as? [String] ?? [])
+        }
         let cx = json["codex"] as? [String: Any] ?? [:]
-        chatgpt = ProviderData(id: "chatgpt", name: "ChatGPT", plan: cx["plan"] as? String ?? "PLUS", logo: "openai", color: .openai, bars: [
-            BarItem(String(localized: "5 giờ"), cx["session"] as? Int ?? 0, resetDate: parseISODate(cx["session_reset"] as? String), window: QuotaWindow.fiveHours),
-            BarItem(String(localized: "Tuần"), cx["weekly"] as? Int ?? 0, resetDate: parseISODate(cx["weekly_reset"] as? String)),
-        ], fetchedAt: parseISODate(cx["fetched_at"] as? String), hasData: cx["session"] != nil, enabled: p.codex)
+        chatgpt = codex(cx, id: "chatgpt", name: "ChatGPT", account: cx["email"] as? String ?? "")
+        chatgptMoreResets = [:]
+        for a in config.codexAccounts {
+            guard let r = (json[a.cacheKey] as? [String: Any])?["resets"] as? [String: Any] else { continue }
+            var cr = CodexResets()
+            cr.available = r["available"] as? Int ?? 0
+            cr.credits = (r["credits"] as? [[String: Any]] ?? []).compactMap { x in
+                guard let id = x["id"] as? String else { return nil }
+                return CodexCredit(id: id, title: x["title"] as? String ?? "Reset",
+                                   granted: parseISODate(x["granted"] as? String), expires: parseISODate(x["expires"] as? String),
+                                   status: x["status"] as? String ?? "available")
+            }
+            chatgptMoreResets["chatgpt-" + a.id] = cr
+        }
+        chatgptMore = config.codexAccounts.enumerated().map { i, a in
+            let s = json[a.cacheKey] as? [String: Any] ?? [:]
+            let label = !a.name.isEmpty ? a.name : (s["email"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? String(localized: "Tài khoản \(i + 2)")
+            return codex(s, id: "chatgpt-" + a.id, name: "ChatGPT · " + label, account: label)
+        }
 
         // Antigravity: the account agy is signed in to, then the extra ones.
         func antigravity(_ g: [String: Any], id: String, name: String, account: String) -> ProviderData {
             let ver = (g["gemini_ver"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? ""
             let gem = ver.isEmpty ? "Gemini" : "Gemini \(ver)"
+            let groups = g["group_models"] as? [String: [String]] ?? [:]
+            // Side buckets. "Quota available" (-1) means untouched: shown as 0%. Accounts whose
+            // panel has no Claude/GPT group get no Claude/GPT cell at all.
+            var extras: [BarItem] = []
+            if groups.isEmpty || groups["claude_gpt"] != nil {
+                extras.append(BarItem("Claude/GPT", max(0, g["claude_gpt_weekly"] as? Int ?? 0), color: .geminiSky,
+                                      resetDate: parseISODate(g["claude_gpt_weekly_reset"] as? String)))
+            }
+            if let pv = g["premium_weekly"] as? Int {
+                let full = g["premium_name"] as? String ?? "Argon"
+                extras.append(BarItem(String(full.split(separator: " ").last ?? "Argon"), max(0, pv), color: .geminiSky,
+                                      resetDate: parseISODate(g["premium_weekly_reset"] as? String)))
+            }
             return ProviderData(id: id, name: name, plan: g["plan"] as? String ?? "AI PRO", logo: "gemini", color: .geminiBlue, bars: [
+                // Starter-quota accounts have no 5-hour limit at all, only the weekly one.
                 BarItem(String(localized: "\(gem) · 5 giờ"), g["gemini_5h"] as? Int ?? 0, gradient: true,
-                        resetDate: parseISODate(g["gemini_5h_reset"] as? String), window: QuotaWindow.fiveHours),
+                        resetDate: parseISODate(g["gemini_5h_reset"] as? String), window: QuotaWindow.fiveHours,
+                        valueText: g["gemini_5h_none"] as? Bool == true ? String(localized: "không giới hạn") : nil),
                 BarItem(String(localized: "\(gem) · tuần"), g["gemini_weekly"] as? Int ?? 0, gradient: true,
                         resetDate: parseISODate(g["gemini_weekly_reset"] as? String)),
-                // Claude/GPT is still fetched (cache claude_gpt_*) but not shown: almost never used.
+                // Claude/GPT and the premium bucket ride along in `extras`.
             ], needsLogin: g["needs_login"] as? Bool ?? false, fetchedAt: parseISODate(g["fetched_at"] as? String),
                hasData: g["gemini_weekly"] != nil || g["gemini_5h"] != nil || g["needs_login"] as? Bool == true,
-               enabled: p.agy, account: account)
+               enabled: p.agy, account: account, extras: extras, models: groups["gemini"] ?? [])
         }
         let g = json["agy"] as? [String: Any] ?? [:]
         agy = antigravity(g, id: "antigravity", name: "Antigravity", account: g["email"] as? String ?? "")
@@ -501,6 +587,18 @@ final class DashboardStore {
             let label = !a.name.isEmpty ? a.name : (s["email"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 ?? String(localized: "Tài khoản \(i + 2)")
             return antigravity(s, id: "antigravity-" + a.id, name: "Antigravity · " + label, account: label)
+        }
+
+        // Antigravity usage per day, recorded by the fetch script (see merge_fragment).
+        let hist = json["agyhist"] as? [String: Any] ?? [:]
+        // Keyed by email (the main slot can be signed in to any account); one row per account.
+        var seen = Set<String>()
+        agyDaily = (["agy"] + config.agyAccounts.map(\.cacheKey)).compactMap { key in
+            let mail = ((json[key] as? [String: Any])?["email"] as? String ?? "").lowercased()
+            guard !mail.isEmpty, seen.insert(mail).inserted, let h = hist[mail] as? [String: Any] else { return nil }
+            let email = h["email"] as? String ?? mail
+            return (String(email.split(separator: "@").first ?? Substring(email)),
+                    (h["days"] as? [String: Any] ?? [:]).compactMapValues { num($0) })
         }
 
         // Codex server history + reset credits
@@ -517,6 +615,7 @@ final class DashboardStore {
                 return CodexPeriod(weekly: (q["w"] as? Int ?? 300) > 300, start: st, end: en, pct: num(q["pct"]) ?? 0,
                                    models: pairs(q["models"]), surfaces: pairs(q["surfaces"]))
             }
+            ch.creditsDaily = (h["credits_daily"] as? [String: Any] ?? [:]).compactMapValues { num($0) }
             ch.daily = (h["daily"] as? [[String: Any]] ?? []).compactMap { d in
                 (d["d"] as? String).map { ($0, (d["models"] as? [String: Any] ?? [:]).mapValues { num($0) ?? 0 }) }
             }

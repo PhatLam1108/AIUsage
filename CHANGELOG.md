@@ -9,11 +9,23 @@ Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/) và [SemVe
 - Số liệu đi thẳng từ Mac tới màn hình trong mạng nội bộ, không qua máy chủ trung gian. Đóng cửa sổ app vẫn tiếp tục cập nhật; mở lại app thì tự nối lại. Mac ngủ quá 20 phút thì màn hình giữ số cũ và ghi rõ giờ mất kết nối.
 - Tắt AIUsage ngay trên Nest Hub (giọng nói, chạm, hay cast thứ khác lên) thì app trên Mac cũng tự tắt, không giành lại màn hình.
 - Màn hình AIUsage đứng yên trên Nest Hub, không bị Khung ảnh thay sau khoảng 10 phút.
-- Nest Hub cập nhật cùng lúc với widget kể cả khi đã thoát app: sau mỗi lần lấy số (5 phút một lần, hoặc khi bấm làm mới), tác vụ nền gửi số mới lên màn hình đang hiện AIUsage. Tác vụ này chỉ cập nhật, không bao giờ tự mở AIUsage trên Nest Hub.
-- Widget đổi số ngay khi lấy số xong, cùng lúc với Nest Hub. Trước đây widget tự đọc lại theo nhịp 5 phút riêng nên có lúc chậm gần 5 phút so với số mới.
+- Nest Hub vẫn cập nhật khi đã thoát app: sau mỗi lần lấy số (5 phút một lần, hoặc khi bấm làm mới), tác vụ nền gửi số mới lên màn hình đang hiện AIUsage. Tác vụ này chỉ cập nhật, không bao giờ tự mở AIUsage trên Nest Hub.
+- Màn thứ hai trên Nest Hub cho website và máy chủ, đổi qua lại với màn AIUsage mỗi 150 giây bằng hiệu ứng chiều sâu, vuốt tay trên Nest Hub để đổi màn bất cứ lúc nào: mỗi website có độ trễ mạng (đo như ping), đường độ trễ 24 giờ và số ngày chứng chỉ SSL còn lại; mỗi máy chủ có CPU, RAM, đĩa và thời gian chạy, đọc qua SSH bằng khoá (chỉ lệnh đọc). Máy mất kết nối, website lỗi, tải trang chậm, SSL sắp hết hạn hay tài nguyên từ 85% trở lên được đưa lên đầu màn. Danh sách khai trong `servers.json` (`runtime/servers.py`); không có file này thì chỉ có màn AIUsage.
+- Bảng số liệu dưới biểu tượng trên thanh menu, thay cho widget màn hình nền: mỗi hãng một khối theo màu của hãng, mỗi tài khoản một dòng với % đã dùng và thanh mỏng bên dưới. Rê chuột lên từng số để xem nhịp dùng và chi tiết.
+- Theo dõi nhiều tài khoản ChatGPT. Mỗi tài khoản phụ đăng nhập `codex` trong thư mục riêng nên không đụng tới tài khoản chính, có hạn mức, lượt reset và nút dùng lượt reset riêng. Màn hình Cast hiện mỗi tài khoản một ô, kèm ô credit ước tính đã dùng trong tuần.
+- Antigravity theo dõi được tối đa 5 tài khoản (4 tài khoản phụ). Đăng nhập xong thì số liệu hiện trong vài giây, không phải đợi lượt làm mới 5 phút.
+- Hỗ trợ gói Antigravity Starter Quota: tài khoản chỉ có hạn mức tuần hiện nhãn STARTER, ô 5 giờ ghi "không giới hạn".
+- Màn hình Cast: khi có 5 tài khoản Antigravity, dòng số dư Gemini API ở cuối cột thu gọn thành một hàng để các tài khoản có đủ chỗ.
+- Logo mới cho app, kèm biểu tượng trắng trên thanh menu tự đổi theo nền sáng hay tối. Màn hình Cast dùng logo mới.
 
 ### Changed
 - Màu của từng hãng trong app đậm hơn và khớp với màn hình Cast: cam Claude, xanh lá OpenAI, xanh dương Google. Thanh và vòng của Antigravity, Gemini dùng dải xanh dương thay cho dải xanh, tím, hồng. Logo Claude vẽ lại theo màu mới.
+- Bỏ widget màn hình nền. Bảng trên thanh menu thay thế, mở nhanh hơn và hiện đủ mọi tài khoản.
+- Ô Claude/GPT của Antigravity chỉ hiện với tài khoản có hạn mức này.
+
+### Fixed
+- Hạn mức tuần của Antigravity đứng yên ở số cũ (ví dụ 99%) với tài khoản không có hạn mức Claude/GPT.
+- Tài khoản Antigravity bị báo cần đăng nhập dù vẫn đang đăng nhập: khi hai lần đọc cùng một tài khoản chạy chồng nhau (nay mỗi tài khoản đọc lần lượt), và với tài khoản gói Starter.
 
 ## [0.10.1] - 2026-11-11
 

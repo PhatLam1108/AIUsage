@@ -9,11 +9,23 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 - The numbers go straight from the Mac to the display over the local network, with no server in between. Closing the app window keeps the display updating; reopening the app reconnects on its own. When the Mac sleeps for more than 20 minutes the display keeps the last numbers and says when the connection was lost.
 - Stopping AIUsage on the Nest Hub itself (by voice, by touch, or by casting something else) turns it off on the Mac too, so the Mac never takes the screen back.
 - AIUsage stays on the Nest Hub screen instead of giving way to the photo frame after about 10 minutes.
-- The Nest Hub now updates together with the widget even after the app is quit: after every fetch (every 5 minutes, or on refresh), the background job sends the new numbers to the display showing AIUsage. It only updates; it never opens AIUsage on the Nest Hub by itself.
-- The widget now changes as soon as a fetch finishes, together with the Nest Hub. It used to re-read on its own 5-minute clock and could show a new number almost 5 minutes late.
+- The Nest Hub keeps updating after the app is quit: after every fetch (every 5 minutes, or on refresh), the background job sends the new numbers to the display showing AIUsage. It only updates; it never opens AIUsage on the Nest Hub by itself.
+- A second Nest Hub screen for websites and servers, taking turns with the AIUsage screen every 150 seconds with a depth transition, and a swipe on the Nest Hub changes screen at any time: each website shows its network latency (measured like ping), a 24-hour latency chart and the days left on its SSL certificate; each server shows CPU, memory, disk and uptime, read over SSH with a key (read-only commands). An unreachable server, a site that is down or slow to load, an expiring certificate, or a resource at 85% or more is raised at the top. The list lives in `servers.json` (`runtime/servers.py`); without that file only the AIUsage screen shows.
+- A usage panel under the menu bar icon, in place of the desktop widget: one block per company in its colour, one line per account with the percentage used and a thin bar under it. Hover over a number for the pace and details.
+- Several ChatGPT accounts. Each extra account signs in to `codex` in its own folder, so the main account is not touched, and has its own quotas, limit resets and reset button. The Cast display shows one box per account, plus a box with the estimated credit used this week.
+- Up to 5 Antigravity accounts (4 extra). After signing in, the numbers show within seconds instead of at the next 5-minute refresh.
+- Support for the Antigravity Starter Quota plan: an account with only a weekly quota shows a STARTER label and "unlimited" in the 5-hour cell.
+- Cast display: with 5 Antigravity accounts, the Gemini API balance at the bottom of the column folds into one line so the accounts have room.
+- A new app logo, with a white menu bar icon that follows a light or dark menu bar. The Cast display uses the new logo.
 
 ### Changed
 - Each company's colour in the app is deeper and matches the Cast display: Claude orange, OpenAI green, Google blue. Antigravity and Gemini bars and rings use a blue gradient instead of blue, purple and pink. The Claude logo is redrawn in the new colour.
+- The desktop widget is gone. The menu bar panel replaces it, opens faster and shows every account.
+- The Antigravity Claude/GPT cell only shows for accounts that have that quota.
+
+### Fixed
+- The Antigravity weekly quota stuck at an old number (for example 99%) on accounts without a Claude/GPT quota.
+- Antigravity accounts reported as needing to sign in while still signed in: when two reads of the same account overlapped (each account is now read one at a time), and on Starter plan accounts.
 
 ## [0.10.1] - 2026-11-11
 
