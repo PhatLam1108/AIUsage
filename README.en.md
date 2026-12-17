@@ -5,8 +5,8 @@
 <h1 align="center">AIUsage</h1>
 
 <p align="center">
-  A quota and cost dashboard for AI services on macOS: Claude, ChatGPT/Codex, Antigravity and the Gemini API in one window and one widget.<br>
-  See how much quota is left, when it resets, where it is going and how much money remains, without opening each website.
+  Track all your Claude, ChatGPT/Codex, Antigravity, and Gemini API quotas and spend in one macOS window and desktop widget.<br>
+  See what's left, when it resets, and where your budget goes — 100% local-first with zero intermediary servers.
 </p>
 
 <p align="center">

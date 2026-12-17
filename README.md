@@ -5,8 +5,8 @@
 <h1 align="center">AIUsage</h1>
 
 <p align="center">
-  Bảng theo dõi hạn mức và chi phí AI trên macOS: Claude, ChatGPT/Codex, Antigravity và Gemini API trong một cửa sổ và một widget.<br>
-  Xem còn bao nhiêu quota, bao giờ reset, đang tiêu vào đâu và còn bao nhiêu tiền, không phải mở từng trang web.
+  Theo dõi toàn bộ hạn mức và chi phí Claude, ChatGPT/Codex, Antigravity và Gemini API trong một cửa sổ và một widget trên macOS.<br>
+  Biết ngay còn bao nhiêu quota, bao giờ reset và đang tiêu vào đâu — dữ liệu ở lại 100% trên máy.
 </p>
 
 <p align="center">
