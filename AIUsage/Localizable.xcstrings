@@ -2154,12 +2154,12 @@
         }
       }
     },
-    "Thiết bị không mở được AIUsage": {
+    "Thiết bị chưa mở được AIUsage, đang thử lại": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The display could not open AIUsage"
+            "value": "The display has not opened AIUsage yet, trying again"
           }
         }
       }
@@ -2852,6 +2852,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "At %lld%%, ahead of the even pace."
+          }
+        }
+      }
+    },
+    "%@ đang phát nội dung khác, AIUsage sẽ quay lại khi xong": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is playing something else; AIUsage comes back when it ends"
+          }
+        }
+      }
+    },
+    "%@ cần xác minh tài khoản": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ needs the account verified"
+          }
+        }
+      }
+    },
+    "Cần xác minh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs verifying"
+          }
+        }
+      }
+    },
+    "Google yêu cầu xác minh lại tài khoản nên số liệu không cập nhật. Bấm Đăng nhập lại ở tài khoản này.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google wants this account verified again, so its numbers have stopped updating. Click Sign in again on this account."
           }
         }
       }

@@ -89,7 +89,7 @@ struct CastPopover: View {
     private var statusColor: Color {
         switch cast.status {
         case .showing: return .green
-        case .connecting, .launching, .searching: return .orange
+        case .connecting, .launching, .searching, .waiting: return .orange
         case .failed: return .red
         case .off: return .secondary.opacity(0.5)
         }
@@ -104,6 +104,7 @@ struct CastPopover: View {
         case .connecting: return String(localized: "Đang kết nối tới \(name)…")
         case .launching: return String(localized: "Đang mở AIUsage trên \(name)…")
         case .showing: return String(localized: "Đang hiển thị trên \(name)")
+        case .waiting: return String(localized: "\(name) đang phát nội dung khác, AIUsage sẽ quay lại khi xong")
         case .failed(let why): return why
         }
     }

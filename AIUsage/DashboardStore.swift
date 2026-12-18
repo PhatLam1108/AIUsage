@@ -43,6 +43,7 @@ struct ProviderData: Identifiable {
     let color: Color
     var bars: [BarItem] = []
     var needsLogin = false
+    var needsVerify = false        // Antigravity: Google wants the account verified again
     var fetchedAt: Date? = nil
     var hasData = false            // false until the first successful fetch of this source
     var enabled = true             // switched on in the Accounts window
@@ -370,6 +371,13 @@ final class DashboardStore {
                                      action: .accounts, actionTitle: String(localized: "Mở Tài khoản")))
                 continue
             }
+            if p.needsVerify {
+                out.append(Attention(id: "verify-\(p.id)", level: .critical, icon: "person.crop.circle.badge.exclamationmark", tint: .red,
+                                     title: String(localized: "\(p.name) cần xác minh tài khoản"),
+                                     detail: String(localized: "Google yêu cầu xác minh lại tài khoản nên số liệu không cập nhật. Bấm Đăng nhập lại ở tài khoản này."),
+                                     action: .accounts, actionTitle: String(localized: "Mở Tài khoản")))
+                continue
+            }
             if p.needsLogin {
                 out.append(Attention(id: "login-\(p.id)", level: .critical, icon: "person.crop.circle.badge.exclamationmark", tint: .red,
                                      title: String(localized: "\(p.name) cần đăng nhập lại"),
@@ -576,7 +584,8 @@ final class DashboardStore {
                 BarItem(String(localized: "\(gem) · tuần"), g["gemini_weekly"] as? Int ?? 0, gradient: true,
                         resetDate: parseISODate(g["gemini_weekly_reset"] as? String)),
                 // Claude/GPT and the premium bucket ride along in `extras`.
-            ], needsLogin: g["needs_login"] as? Bool ?? false, fetchedAt: parseISODate(g["fetched_at"] as? String),
+            ], needsLogin: g["needs_login"] as? Bool ?? false, needsVerify: g["needs_verify"] as? Bool ?? false,
+               fetchedAt: parseISODate(g["fetched_at"] as? String),
                hasData: g["gemini_weekly"] != nil || g["gemini_5h"] != nil || g["needs_login"] as? Bool == true,
                enabled: p.agy, account: account, extras: extras, models: groups["gemini"] ?? [])
         }

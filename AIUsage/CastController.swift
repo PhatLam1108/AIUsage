@@ -6,8 +6,9 @@
 // The receiver does all the drawing and the per-second countdowns itself.
 //
 // The controller owns its own DashboardStore, so casting goes on with the window closed.
-// Stopping the AIUsage app on the device (voice, touch, or casting something else) turns
-// casting off here too: the Mac never fights the person in front of the screen.
+// While casting is on, the dashboard comes back by itself whenever the display falls back to its
+// photo frame (it closed the page, or the Mac slept through it). Something else playing there is
+// left alone until it ends. Only Stop in the Mac app turns casting off.
 
 import Foundation
 import Network
@@ -30,7 +31,10 @@ final class CastController {
     /// the page in cast-receiver/. `defaults write com.stevenlam.AIUsage castAppID <id>` overrides it.
     static let registeredAppID = "46040F28"
 
-    enum Status: Equatable { case off, searching, connecting, launching, showing, failed(String) }
+    enum Status: Equatable { case off, searching, connecting, launching, showing, waiting, failed(String) }
+
+    /// The Nest Hub photo frame (and ambient screen): an idle display the dashboard may take over.
+    static let backdropAppID = "E8C28D3C"
 
     private(set) var devices: [CastDevice] = []
     private(set) var status: Status = .off
@@ -52,9 +56,9 @@ final class CastController {
     @ObservationIgnored private var transportID: String?
     @ObservationIgnored private var sessionID: String?
     @ObservationIgnored private var launchSent = false
-    /// Set only by the user picking a display; resume and reconnects only join a running session,
-    /// so a display someone stopped is never reopened behind their back.
-    @ObservationIgnored private var launchAllowed = false
+    /// The last LAUNCH sent; a display that keeps closing the page is asked again at most once a minute.
+    @ObservationIgnored private var lastLaunch = Date.distantPast
+    @ObservationIgnored private var beats = 0
     @ObservationIgnored private var joined = false
     @ObservationIgnored private var requestID = 0
     @ObservationIgnored private var lastInbound = Date()
@@ -82,7 +86,6 @@ final class CastController {
     /// an AIUsage session still running on the display; it never opens one by itself.
     func resume() {
         guard enabled, configured, deviceID != nil else { return }
-        launchAllowed = false
         status = .searching
         startBrowsing()
     }
@@ -93,7 +96,7 @@ final class CastController {
         guard configured else { status = .failed(String(localized: "Chưa có App ID của receiver")); return }
         deviceID = device.id
         enabled = true
-        launchAllowed = true
+        lastLaunch = .distantPast
         save()
         retryDelay = 5
         connect(device)
@@ -102,7 +105,6 @@ final class CastController {
     /// Stop showing: closes the AIUsage app on the display and stays off until picked again.
     func stop() {
         enabled = false
-        launchAllowed = false
         save()
         if let channel, let sessionID {
             requestID += 1
@@ -229,13 +231,19 @@ final class CastController {
             return
         }
         if let deadline = launchDeadline, Date() > deadline {
+            // No answer to the LAUNCH: ask again with the next status check (a minute apart).
             launchDeadline = nil
-            enabled = false; save()
-            disconnect()
-            status = .failed(String(localized: "Thiết bị không mở được AIUsage"))
-            return
+            launchSent = false
+            status = .failed(String(localized: "Thiết bị chưa mở được AIUsage, đang thử lại"))
         }
         send(to: Self.platform, CastNamespace.heartbeat, ["type": "PING"])
+        // Every minute: what is on the display, so a page it closed comes back (and the end of
+        // something else playing is noticed) even if the status broadcast was missed.
+        beats += 1
+        if beats % 12 == 0 {
+            requestID += 1
+            send(to: Self.platform, CastNamespace.receiver, ["type": "GET_STATUS", "requestId": requestID])
+        }
     }
 
     private func receive(_ m: CastMessage) {
@@ -254,7 +262,9 @@ final class CastController {
                              ? String(localized: "Thiết bị chưa được đăng ký cho App ID này")
                              : String(localized: "Không mở được AIUsage (\(reason))"))
         case (CastNamespace.connection, "CLOSE") where m.source == transportID:
-            appGone()
+            sessionEnded()
+            requestID += 1
+            send(to: Self.platform, CastNamespace.receiver, ["type": "GET_STATUS", "requestId": requestID])
         case (CastNamespace.aiusage, "hello"):
             push(force: true)
         default:
@@ -270,7 +280,6 @@ final class CastController {
             transportID = transport
             launchDeadline = nil
             joined = true
-            launchAllowed = false
             retryDelay = 5
             send(to: transport, CastNamespace.connection, Self.connect)
             status = .showing
@@ -278,28 +287,39 @@ final class CastController {
             push(force: true)
             pusher?.invalidate()
             pusher = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.push(force: false) }
-        } else if joined {
-            appGone()
-        } else if !launchAllowed {
-            // Nothing to join and no fresh request from the user: casting ends here.
-            appGone()
-        } else if !launchSent, enabled {
-            launchSent = true
-            launchDeadline = Date().addingTimeInterval(30)
-            status = .launching
-            requestID += 1
-            send(to: Self.platform, CastNamespace.receiver, ["type": "LAUNCH", "appId": appID, "requestId": requestID])
+        } else {
+            if joined { sessionEnded() }
+            guard enabled else { return }
+            let busy = apps.contains { a in
+                let id = a["appId"] as? String ?? ""
+                return id != appID && id != Self.backdropAppID && !(a["isIdleScreen"] as? Bool ?? false)
+            }
+            if busy {
+                // Something else is playing (YouTube, music, a call): wait for it to end.
+                launchSent = false
+                launchDeadline = nil
+                status = .waiting
+            } else if !launchSent, Date().timeIntervalSince(lastLaunch) >= 60 {
+                launchSent = true
+                lastLaunch = Date()
+                launchDeadline = Date().addingTimeInterval(30)
+                status = .launching
+                requestID += 1
+                send(to: Self.platform, CastNamespace.receiver, ["type": "LAUNCH", "appId": appID, "requestId": requestID])
+            } else if !launchSent {
+                status = .launching      // asked less than a minute ago; the next check asks again
+            }
         }
     }
 
-    /// Our app left the screen while we were showing it: someone stopped it or cast something else.
-    private func appGone() {
-        enabled = false
-        launchAllowed = false
-        save()
-        disconnect()
-        status = .off
-        stopBrowsingIfIdle()
+    /// The AIUsage page left the display: forget that session and keep the connection, so the
+    /// next status says whether to open it again or wait.
+    private func sessionEnded() {
+        pusher?.invalidate(); pusher = nil
+        transportID = nil; sessionID = nil
+        joined = false; launchSent = false
+        launchDeadline = nil
+        lastBody = nil
     }
 
     private func send(to destination: String, _ namespace: String, _ payload: [String: Any]) {

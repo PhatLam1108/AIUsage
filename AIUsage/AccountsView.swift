@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 enum SourceState: Equatable {
     case connected(Date?)      // last successful fetch
     case needsLogin
+    case needsVerify           // signed in, but Google wants the account verified again (Antigravity)
     case notSetUp(String)      // what is missing, in one short sentence
     case off
 
@@ -15,6 +16,7 @@ enum SourceState: Equatable {
         switch self {
         case .connected: return "Đã kết nối"
         case .needsLogin: return "Cần đăng nhập"
+        case .needsVerify: return "Cần xác minh"
         case .notSetUp: return "Chưa thiết lập"
         case .off: return "Đã tắt"
         }
@@ -24,7 +26,7 @@ enum SourceState: Equatable {
     var color: Color {
         switch self {
         case .connected: return .green
-        case .needsLogin: return .orange
+        case .needsLogin, .needsVerify: return .orange
         case .notSetUp: return .secondary
         case .off: return .secondary
         }
@@ -113,6 +115,7 @@ final class AccountsModel {
         guard config.providers.agy else { return .off }
         if agyCLI == nil { return .notSetUp(String(localized: "Chưa thấy lệnh agy của Antigravity.")) }
         let g = section("agy")
+        if g["needs_verify"] as? Bool == true { return .needsVerify }
         if g["gemini_weekly"] != nil || g["plan"] != nil { return .connected(fetched("agy")) }
         return .needsLogin
     }
@@ -200,6 +203,7 @@ final class AccountsModel {
 
     func agyAccountState(_ a: AgyAccount) -> SourceState {
         let g = section(a.cacheKey)
+        if g["needs_verify"] as? Bool == true { return .needsVerify }
         if g["needs_login"] as? Bool == true { return .needsLogin }
         if g["gemini_weekly"] != nil { return .connected(fetched(a.cacheKey)) }
         return .notSetUp(String(localized: "Chưa đăng nhập."))
@@ -812,7 +816,7 @@ struct AccountsView: View {
 
     /// "Sign in" until it works, then "Switch account" (sign out inside the window to change it).
     private func signInTitle(_ state: SourceState, _ first: LocalizedStringKey) -> LocalizedStringKey {
-        state == .needsLogin ? "Đăng nhập lại" : first
+        state == .needsLogin || state == .needsVerify ? "Đăng nhập lại" : first
     }
 
     private func statusPill(_ s: SourceState) -> some View {

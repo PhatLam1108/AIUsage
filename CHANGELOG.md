@@ -7,7 +7,7 @@ Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/) và [SemVe
 ### Added
 - Hiển thị bảng số liệu lên Nest Hub hoặc màn hình Google Cast trong cùng mạng: nút TV trên thanh công cụ, chọn màn hình là bắt đầu. Mỗi hãng một cột, cùng một khuôn và cùng cỡ chữ để đọc từ xa: hạn mức với thanh có vạch nhịp và đếm ngược tới giờ reset (từng giây trong giờ cuối), lượt reset, dự báo, thống kê Claude Code và Codex CLI trong 24 giờ, mỗi tài khoản Antigravity một ô, số dư Gemini API. Mục cần chú ý gấp nhất nằm trên cùng, cạnh đồng hồ.
 - Số liệu đi thẳng từ Mac tới màn hình trong mạng nội bộ, không qua máy chủ trung gian. Đóng cửa sổ app vẫn tiếp tục cập nhật; mở lại app thì tự nối lại. Mac ngủ quá 20 phút thì màn hình giữ số cũ và ghi rõ giờ mất kết nối.
-- Tắt AIUsage ngay trên Nest Hub (giọng nói, chạm, hay cast thứ khác lên) thì app trên Mac cũng tự tắt, không giành lại màn hình.
+- Nest Hub đóng AIUsage (tự thoát, chạm tắt, hay lúc Mac đang ngủ) thì app trên Mac tự mở lại trong vòng 1 phút. Đang cast thứ khác lên (video, nhạc) thì Mac chờ phát xong mới mở lại, không chen ngang. Muốn tắt hẳn thì bấm Dừng trong app trên Mac.
 - Màn hình AIUsage đứng yên trên Nest Hub, không bị Khung ảnh thay sau khoảng 10 phút.
 - Nest Hub vẫn cập nhật khi đã thoát app: sau mỗi lần lấy số (5 phút một lần, hoặc khi bấm làm mới), tác vụ nền gửi số mới lên màn hình đang hiện AIUsage. Tác vụ này chỉ cập nhật, không bao giờ tự mở AIUsage trên Nest Hub.
 - Màn thứ hai trên Nest Hub cho website và máy chủ, đổi qua lại với màn AIUsage mỗi 150 giây bằng hiệu ứng chiều sâu, vuốt tay trên Nest Hub để đổi màn bất cứ lúc nào: mỗi website có độ trễ mạng (đo như ping), đường độ trễ 24 giờ và số ngày chứng chỉ SSL còn lại; mỗi máy chủ có CPU, RAM, đĩa và thời gian chạy, đọc qua SSH bằng khoá (chỉ lệnh đọc). Máy mất kết nối, website lỗi, tải trang chậm, SSL sắp hết hạn hay tài nguyên từ 85% trở lên được đưa lên đầu màn. Danh sách khai trong `servers.json` (`runtime/servers.py`); không có file này thì chỉ có màn AIUsage.
@@ -22,9 +22,11 @@ Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/) và [SemVe
 - Màu của từng hãng trong app đậm hơn và khớp với màn hình Cast: cam Claude, xanh lá OpenAI, xanh dương Google. Thanh và vòng của Antigravity, Gemini dùng dải xanh dương thay cho dải xanh, tím, hồng. Logo Claude vẽ lại theo màu mới.
 - Bỏ widget màn hình nền. Bảng trên thanh menu thay thế, mở nhanh hơn và hiện đủ mọi tài khoản.
 - Ô Claude/GPT của Antigravity chỉ hiện với tài khoản có hạn mức này.
+- Anthropic Console chỉ báo cần đăng nhập khi 3 lần đọc liền nhau (khoảng 15 phút) đều bị đưa về trang đăng nhập, không báo nhầm khi trang tải chậm một lần. Mỗi lần bị đưa về trang đăng nhập hay trang xác minh được ghi vào `signin.log` trong thư mục của AIUsage để tra lại.
 
 ### Fixed
 - Hạn mức tuần của Antigravity đứng yên ở số cũ (ví dụ 99%) với tài khoản không có hạn mức Claude/GPT.
+- Tài khoản Antigravity bị Google yêu cầu xác minh lại vẫn hiện chấm xanh và giữ số cũ. Nay tài khoản đó báo "Cần xác minh" và có thẻ nhắc trên bảng chính; bấm Đăng nhập lại để xác minh.
 - Tài khoản Antigravity bị báo cần đăng nhập dù vẫn đang đăng nhập: khi hai lần đọc cùng một tài khoản chạy chồng nhau (nay mỗi tài khoản đọc lần lượt), và với tài khoản gói Starter.
 
 ## [0.10.1] - 2026-11-11

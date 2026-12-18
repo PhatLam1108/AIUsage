@@ -187,6 +187,18 @@ from datetime import datetime, timedelta, timezone
 LOCAL = datetime.now().astimezone().tzinfo   # the Mac's zone: the helper renders times in it
 WD = {'mon':0,'tue':1,'wed':2,'thu':3,'fri':4,'sat':5,'sun':6}
 
+def signin_log(what):
+    # One line per bounce to a sign-in or verify page, so a sign-out can be traced later.
+    # Kept short (last 300 lines); no page text, no account data beyond the label given.
+    try:
+        d = os.environ.get("AIUSAGE_SUPPORT") or os.path.expanduser("~/Library/Application Support/AIUsage")
+        f = os.path.join(d, "signin.log")
+        old = open(f, encoding="utf-8").read().splitlines()[-299:] if os.path.exists(f) else []
+        stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        open(f, "w", encoding="utf-8").write("\n".join(old + [stamp + " " + what]) + "\n")
+    except Exception:
+        pass
+
 def prev_claude():
     try:
         return json.load(open(os.path.expanduser("~/.ai_usage_cache.json"))).get("claude", {})
@@ -309,7 +321,12 @@ def parse_api():
     prev = prev_claude().get("api") or {}
     if os.environ.get("CLAUDE_API_RC") == "3" or (t and "organization credits" not in t.lower()
             and any(k in t.lower() for k in ("continue with email", "log in", "sign in"))):
-        prev = dict(prev); prev["needs_login"] = True
+        # A page that loads slowly or flashes its sign-in screen looks the same as a lost
+        # session for one run. Say "sign in again" only after three in a row (15 minutes).
+        prev = dict(prev)
+        prev["login_misses"] = prev.get("login_misses", 0) + 1
+        signin_log("console: sign-in page (%d in a row)" % prev["login_misses"])
+        if prev["login_misses"] >= 3: prev["needs_login"] = True
         return prev
     m = re.search(r'Organization credits\s*\n\s*(?:US)?\$\s*([\d,]+(?:\.\d+)?)', t, re.I)
     if not m: return prev or None          # transient miss: keep last known
@@ -721,6 +738,7 @@ ok = False
 signed_out = False
 matched = set()   # which buckets were actually read from the panel
 log_has_5h = True
+log_text_lower = ""
 seen_groups = set()   # optional groups the panel actually shows
 
 def cached():
@@ -728,6 +746,18 @@ def cached():
         return json.load(open(os.path.expanduser("~/.ai_usage_cache.json"))).get(KEY, {})
     except Exception:
         return {}
+
+def signin_log(what):
+    # One line per bounce to a sign-in or verify page, so a sign-out can be traced later.
+    # Kept short (last 300 lines); no page text, no account data beyond the label given.
+    try:
+        d = os.environ.get("AIUSAGE_SUPPORT") or os.path.expanduser("~/Library/Application Support/AIUsage")
+        f = os.path.join(d, "signin.log")
+        old = open(f, encoding="utf-8").read().splitlines()[-299:] if os.path.exists(f) else []
+        stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        open(f, "w", encoding="utf-8").write("\n".join(old + [stamp + " " + what]) + "\n")
+    except Exception:
+        pass
 
 def parse_refresh(text):
     # "Refreshes in 93h 49m" / "Refreshes in 3 days, 21 hours" / "45m"
@@ -769,6 +799,7 @@ if log and os.path.exists(log) and os.path.getsize(log) > 100:
     clean = re.sub(r'\x1b', '', clean)
     clean = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', clean)
     lines = [l.strip() for l in clean.split('\n') if l.strip()]
+    log_text_lower = " ".join(lines).lower()
     signed_out = any('select login method' in l.lower() for l in lines)
     log_has_5h = any('five hour' in l.lower() for l in lines)
 
@@ -830,6 +861,9 @@ if log and os.path.exists(log) and os.path.getsize(log) > 100:
                         ok = True
 
 prev = cached()
+# "Eligibility check failed ... Verify your account to continue": Google wants the account
+# verified again in a browser. Signed in, but no numbers until that is done.
+needs_verify = log_text_lower.count("eligibility check failed") > 0 or "verify your account to continue" in log_text_lower
 # Banner is async and occasionally missed — never write an empty version
 # over a good cached one (an empty string broke the UI label to "Gem  · 5h").
 g_ver = g_ver or prev.get("gemini_ver", "")
@@ -856,8 +890,12 @@ if ok and complete:
     if email:
         out["email"] = email
     print(json.dumps(out))
+elif needs_verify:
+    signin_log(KEY + ": Google asks to verify the account")
+    print(json.dumps({**prev, "needs_login": True, "needs_verify": True}))
 elif signed_out:
     # Keep the last numbers but say why they stopped updating.
+    signin_log(KEY + ": signed out")
     print(json.dumps({**prev, "needs_login": True}))
 else:
     print(json.dumps(prev) if prev else "{}")
